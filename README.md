@@ -9,9 +9,7 @@
   基于 ArkTS 与 Stage 模型，专注于沉浸、简洁且贴合设备的深色体验。
 </p>
 
-<p align="center"><a href="README.en.md">English</a></p>
-
-> **独立版本声明**：本项目是基于 [haohaoai0/HarmonyX](https://github.com/haohaoai0/HarmonyX) 最后一个公开源码版本（`v3.9.0`）独立维护的功能版本，**不是** [luoxiaoxin123/Harmony-X-Plus](https://github.com/luoxiaoxin123/Harmony-X-Plus) 的 GitHub fork。两者同源但独立演进，本项目会选择性参考该项目的更新。原作者现已将源码转为私有仓库维护，本项目与 `haohaoai0` 无隶属、赞助或背书关系。0 广告、0 收费、0 会员；赞助完全自愿，不带来额外功能或特权。
+> **独立版本声明**：本项目是基于 [haohaoai0/HarmonyX](https://github.com/haohaoai0/HarmonyX) 最后一个公开源码版本（`v3.9.0`）独立维护的功能版本，**不是** [luoxiaoxin123/Harmony-X-Plus](https://github.com/luoxiaoxin123/Harmony-X-Plus) 的 GitHub fork。两者同源但独立演进，本项目会选择性参考该项目的更新。原作者现已将源码转为私有仓库维护，本项目与 `haohaoai0` 无隶属、赞助或背书关系。0 广告、0 收费、0 会员；无赞助带来额外功能或特权。
 >
 > 许可证：Apache-2.0。完整署名见 [NOTICE](NOTICE)，逐项改动见 [FORK_CHANGES.md](FORK_CHANGES.md)。
 
