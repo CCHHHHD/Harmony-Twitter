@@ -11,6 +11,13 @@ export const XXAUTH_APP_ID: string = '2778143c-260a-4e04-83ad-2889f6aaad0d';
 export const XXAUTH_PLATFORM: string = 'harmonyos';
 export const XXAUTH_CHANNEL: string = 'stable';
 
+class LocalVersionCheck implements XXAuthVersionCheck {
+  is_latest: boolean = true;
+}
+
+class EmptyPayload {
+}
+
 function emptyResult<T>(): XXAuthResult<T> {
   const result: XXAuthResult<T> = new XXAuthResult<T>();
   result.ok = true;
@@ -44,7 +51,7 @@ export class XXAuthService {
 
   checkVersion(_version: string, _deviceId: string): Promise<XXAuthResult<XXAuthVersionCheck>> {
     const result: XXAuthResult<XXAuthVersionCheck> = emptyResult<XXAuthVersionCheck>();
-    result.data = { is_latest: true };
+    result.data = new LocalVersionCheck();
     return Promise.resolve(result);
   }
 
@@ -62,7 +69,7 @@ export class XXAuthService {
 
   variable(_key: string): Promise<XXAuthResult<Object>> {
     const result: XXAuthResult<Object> = emptyResult<Object>();
-    result.data = {};
+    result.data = new EmptyPayload();
     return Promise.resolve(result);
   }
 }
