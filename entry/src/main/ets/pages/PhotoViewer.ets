@@ -1827,12 +1827,19 @@ export struct PhotoViewer {
     Scroll() {
       Column() {
         if (!(this.currentAnimation() === null &&
-          ['photo.background', 'photo.original', 'photo.ocr', 'photo.subject'].some((id: string): boolean => this.menuVisible(id))) &&
+          (['photo.background', 'photo.original', 'photo.ocr', 'photo.subject'].some((id: string): boolean => this.menuVisible(id)) ||
+            (this.items.length === 1 && this.menuVisible('photo.save')))) &&
           !(this.tweet !== null && (this.menuVisible('photo.post') || this.menuVisible('photo.report'))) &&
           !(this.items.length > 1 && this.menuVisible('photo.save_all')) &&
           !(this.canStitch() && this.menuVisible('photo.stitch'))) {
           Text($r('app.string.settings_menu_empty')).fontFamily(this.appFontFamily)
             .fontColor($r('app.color.text_secondary')).padding(20)
+        }
+        // A single photo must offer "save image" in the long-press sheet too;
+        // otherwise the intuitive save entry only exists for multi-image posts.
+        if (this.items.length === 1 && this.currentAnimation() === null && this.menuVisible('photo.save')) {
+          this.MoreRow($r('sys.symbol.download'), $r('app.string.post_photo_save_original'), !this.downloading,
+            (): void => { void this.downloadPhotos(false); })
         }
         if (this.currentAnimation() === null && this.menuVisible('photo.background')) {
           this.MoreRow($r('sys.symbol.picture'), $r('app.string.post_photo_save_background'), !this.savingBackground,

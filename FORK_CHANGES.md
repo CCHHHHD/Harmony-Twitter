@@ -78,6 +78,8 @@
 - `Index.ets`：`appendTimeline()` 使用 `Set` 去重；`rememberHomeVisibleItem()` 改为从 `TimelinePageDataSource` 读取可见行。
 - 返回帖子后的信息流位置：锚点帖子的 ID 与 `rect.y` 必须来自同一行；恢复时按数据源行索引定位，不再用「帖子序号 + 1」推算，修复返回后比点开前高两三条帖子的问题。全屏帖子不改变信息流几何布局，打开/关闭时不再触发无谓的程序化滚动恢复。
 - 批量保存原图：`MediaDownloadService.downloadImages()` 始终走图库批量创建对话框（一次确认保存全部），安全保存按钮的单击授权只用于单张保存；含 GIF 的混合批次先把所有静态原图合并成一次批量保存。
+- 单张图片的长按菜单：`PhotoViewer.MoreSheet()` 在只有一张静态图时也显示 `photo.save`（保存原图），不再只在多图时提供保存入口。
+- 顶部下拉后缓慢上滑卡住反复弹：`ScrollInteraction.stopScrollOnTouch()` 不再在 touch-down 时调用绝对 `scrollTo()`，只取消惯性；`Index.ets` 的 Home 顶部占位改用固定高度、标题栏折叠只单向触发并按 `homeHeaderCollapseDepth()` 判定，避免重新测量导致滚动反向。借鉴 upstream `ba3d432` / `783f16f` 的处理方式。
 - `VideoPosterStore.ets`：淘汰时释放 PixelMap。
 - `PostViewCounts.ets`：revision 批量刷新，避免逐条刷新。
 - `PostTime.ets`、`MentionText.ets`：增加缓存。

@@ -15,6 +15,7 @@ Starting point of Harmony Twitter, a second development of the public `haohaoai0
 - Retained the earlier ad/payment-inducement removal, package slimming, 20-image posting, background upload, Twitter slice stitching and feed-smoothness fixes.
 - Provides two unsigned HAP builds: `com.harmony.twitter` (main) and `com.haohaoai0.harmonx` (original package compatibility).
 - Fixed the feed jumping a few posts upward after returning from a post; batch original-image saving now needs only one confirmation for all still images.
+- The long-press menu now offers "save image" for a single photo; fixed the top-of-feed bounce that stuck a slow upward swipe after pulling down.
 
 ## 3.9.0 — 2026-11-10
 
