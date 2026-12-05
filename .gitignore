@@ -6,9 +6,6 @@ oh-package-lock.json5
 *.hap
 *.hsp
 *.har
-# Local-only compatibility build using the original package name; never published.
-*original-pkg*.hap
-*com.haohaoai0*.hap
 local.properties
 # Local DevEco signing configuration. Never commit this file.
 /build-profile.json5
