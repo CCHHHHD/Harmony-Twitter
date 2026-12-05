@@ -11,15 +11,15 @@
 
 ## 1. 来源基线
 
-| 层级 | 项目 | 说明 |
-|:--|:--|:--|
-| 最初上游 | [Abhi-Flex1/OpenTwit](https://github.com/Abhi-Flex1/OpenTwit) | Apache-2.0 |
-| 直接上游 | [haohaoai0/HarmonyX](https://github.com/haohaoai0/HarmonyX) | 最后一次公开源码版本 `v3.9.0` |
+| 层级     | 项目                                                                              | 说明                    |
+| :----- | :------------------------------------------------------------------------------ | :-------------------- |
+| 最初上游   | [Abhi-Flex1/OpenTwit](https://github.com/Abhi-Flex1/OpenTwit)                   | Apache-2.0            |
+| 直接上游   | [haohaoai0/HarmonyX](https://github.com/haohaoai0/HarmonyX)                     | 最后一次公开源码版本 `v3.9.0`   |
 | 同源社区项目 | [luoxiaoxin123/Harmony-X-Plus](https://github.com/luoxiaoxin123/Harmony-X-Plus) | 同源但独立维护，非 GitHub fork |
 
 原作者后续已将源码转为私有仓库维护，公开仓库仅发布安装包、更新说明和使用文档。本项目与 `haohaoai0`、`luoxiaoxin123` 均无隶属、赞助或背书关系。
 
-为切割原版本资源，git 历史已重建为 Harmony Twitter `1.0.0` 的独立起点，不包含原 `v3.9.0` 的代码提交记录；来源关系仅在本文件、`NOTICE` 与 `README` 中按 Apache-2.0 署名说明。
+为区分原版本资源，git 历史已重建为 Harmony Twitter `1.0.0` 的独立起点，不包含原 `v3.9.0` 的代码提交记录；来源关系仅在本文件、`NOTICE` 与 `README` 中按 Apache-2.0 署名说明。
 
 ## 2. 去除广告、公告与付费
 
@@ -49,11 +49,11 @@
 ## 6. 版本与身份
 
 - 版本号改为 `1.0.0`（构建号 50），来源说明标注为基于 HarmonyX v3.9.0 二次开发。
-- 主线包名为 `com.harmony.twitter`，兼容构建为 `com.haohaoai0.harmonx`；两者开发者署名统一为「原开发者 haohaoai0 / Harmony Twitter 二次开发」。同源项目使用 `com.harmony.x`，本项目避开以免冲突。
+- 包名为 `com.harmony.twitter`，开发者署名为「原开发者 haohaoai0 / Harmony Twitter 二次开发」。同源项目使用 `com.harmony.x`，本项目避开以免冲突。
 - 下载、通知、后台播放等 ability 拉起时的包名改为运行时读取，两个构建变体各自解析自己的包名。
 - 项目主页、发行页与反馈链接统一指向 `CCHHHHD/Harmony-Twitter`。
 - 21 个语言的界面文案中，产品名 `Harmony X` 全部改为 `Harmony Twitter`，包括首次启动欢迎语、未登录欢迎页、登录提示、设置说明、关于页及模拟内容；`X` 平台名与 `HarmonyOS` 表述保持不变。
-- 移除关于页把 B站/酷安/MeoW 账号标为「官方账号」的整块入口，改为在版本信息下方以一行小字注明来源：基于 `haohaoai0/HarmonyX` v3.9.0 开源代码独立修改、遵循 Apache-2.0、非官方且与原作者无隶属关系。
+- 移除关于页把 B站/酷安/MeoW 账号标为「官方账号」的整块入口，改为在版本信息下方以一行注明来源：基于 `haohaoai0/HarmonyX` v3.9.0 开源代码独立修改、遵循 Apache-2.0、非官方且与原作者无隶属关系。
 
 ## 7. 合规说明
 
@@ -64,16 +64,15 @@
 ## 8. 已知限制
 
 - 后台发布队列仅在内存中，杀进程会丢失任务。
-- 客户端放宽到 20 张图片，但服务端是否接受取决于服务端策略。
 - 切片拼接依赖切片按从左到右顺序发布。
-- 未签名 HAP 无法直接安装到普通 HarmonyOS 设备，需要自行签名；原包名覆盖旧数据时签名证书必须与原安装一致。
+- 未签名 HAP 无法直接安装到普通 HarmonyOS 设备，需要自行签名。
 
 ## 9. 借鉴记录
 
 本项目不与 `luoxiaoxin123/Harmony-X-Plus` 自动同步。当参考其具体改动时，在这里登记来源，便于追溯并满足 Apache-2.0 的署名要求。
 
-| 日期 | 借鉴内容 | 来源提交 |
-|:--|:--|:--|
+| 日期         | 借鉴内容                                                        | 来源提交                       |
+| :--------- | :---------------------------------------------------------- | :------------------------- |
 | 2026-12-04 | 移除 haohaoai0 品牌图标及衍生素材，只保留单一新默认图标；启动动画改为 `launch_default_*` | upstream `d9ccd8e`（v0.2.0） |
 
 借鉴内容包括新默认图标与启动动画素材，以及图标清理的实现思路。按 Apache-2.0 保留上游署名，见 [NOTICE](NOTICE) 第 3 条。未借鉴其侧边栏手势、书签滚动等独立功能改动。

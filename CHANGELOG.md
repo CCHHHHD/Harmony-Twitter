@@ -1,10 +1,10 @@
 # 更新日志
 
-本文件只记录 Harmony Twitter 相对公开源码新增和改动的内容。当前应用版本以 `AppScope/app.json5` 为准，逐项技术改动见 [FORK_CHANGES.md](FORK_CHANGES.md)。
+本文件只记录 Harmony Twitter 相对公开源码新增和改动的内容。当前应用版本以 `AppScope/app.json5` 为准，逐项技术改动见 [FORK\_CHANGES.md](FORK_CHANGES.md)。
 
 ## 1.0.0 — 2026-12-05
 
-Harmony Twitter 独立版本起点，基于 `haohaoai0/HarmonyX` 公开源码二次开发。引用与署名见 [FORK_CHANGES.md](FORK_CHANGES.md)。
+Harmony Twitter 独立版本起点，基于 `haohaoai0/HarmonyX` 公开源码二次开发。引用与署名见 [FORK\_CHANGES.md](FORK_CHANGES.md)。
 
 ### 身份与署名
 
@@ -35,4 +35,4 @@ Harmony Twitter 独立版本起点，基于 `haohaoai0/HarmonyX` 公开源码二
 
 ### 构建产物
 
-- 提供两个未签名 HAP：`com.harmony.twitter`（主线）与 `com.haohaoai0.harmonx`（原包名兼容）。
+- 提供未签名 HAP：`com.harmony.twitter`。
