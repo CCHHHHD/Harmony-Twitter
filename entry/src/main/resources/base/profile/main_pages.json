@@ -1,0 +1,9 @@
+{
+  "src": [
+    "pages/Startup",
+    "pages/Index",
+    "pages/Login",
+    "pages/OAuthCallback",
+    "pages/AuthWeb"
+  ]
+}

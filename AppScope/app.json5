@@ -1,0 +1,20 @@
+// Harmony X+ community fork - modified file.
+// Licensed under Apache-2.0. See LICENSE and NOTICE.
+// Change details: FORK_CHANGES.md
+
+{
+  "app": {
+    "cloudFileSyncEnabled": true,
+    "multiAppMode": {
+      "multiAppModeType": "appClone",
+      "maxCount": 5
+    },
+    "bundleName": "com.harmony.twitter",
+    "vendor": "原开发者 haohaoai0 / Harmony Twitter 二次开发",
+    "versionCode": 50,
+    "versionName": "1.0.0",
+    "icon": "$media:app_icon",
+    "label": "$string:app_name",
+    "configuration": "$profile:configuration"
+  }
+}

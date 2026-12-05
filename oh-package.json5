@@ -1,0 +1,13 @@
+{
+  "name": "harmony-twitter",
+  "version": "1.0.0",
+  "description": "Harmony Twitter, an independent ad-free HarmonyOS X client.",
+  "main": "",
+  "author": "Harmony Twitter contributors",
+  "license": "Apache-2.0",
+  "modelVersion": "5.0.0",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.19"
+  }
+}

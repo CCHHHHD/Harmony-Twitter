@@ -1,0 +1,15 @@
+.hvigor/
+entry/build/
+build/
+oh_modules/
+oh-package-lock.json5
+*.hap
+*.hsp
+*.har
+local.properties
+# Local DevEco signing configuration. Never commit this file.
+/build-profile.json5
+.DS_Store
+.idea/
+.npmrc
+.build_env/
