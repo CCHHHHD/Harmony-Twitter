@@ -56,6 +56,7 @@
 
 - 推特切片大图拼接：
   - 新增 `entry/src/main/ets/services/PhotoStitchService.ets`
+  - 高度不一致的切片不再直接放弃：以最高切片为目标高度（保留最多细节），其余切片用 `PixelMap.scale(..., AntiAliasingLevel.HIGH)` 三次插值等比缩放后再拼接，宽度按原始宽高比换算；仅在画布尺寸预算不足时才下调目标高度。
   - 修改 `entry/src/main/ets/pages/PhotoViewer.ets`，新增 `stitching` 状态、`stitchAndSave()` 与 MoreSheet 菜单 `photo.stitch`
   - 修改 `entry/src/main/ets/catalog/MenuActionCatalog.ets` 注册动作
   - 新增 `photo_stitch_*` 多语言文案

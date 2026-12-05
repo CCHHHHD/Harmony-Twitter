@@ -22,6 +22,11 @@ interface SlicePixels {
   height: number;
 }
 
+interface SliceSize {
+  width: number;
+  height: number;
+}
+
 const BYTES_PER_PIXEL: number = 4;
 
 class PhotoStitchService {
@@ -38,36 +43,67 @@ class PhotoStitchService {
     const loaded: image.PixelMap[] = [];
     let stitched: image.PixelMap | null = null;
     try {
-      const slices: SlicePixels[] = [];
-      let targetHeight: number = 0;
+      // Pass 1: load every slice and read its native size. The tallest slice
+      // sets the target height so no source loses detail; mismatched strips
+      // are uniformly scaled to match instead of failing the whole stitch.
+      const maps: image.PixelMap[] = [];
+      const nativeSizes: SliceSize[] = [];
+      let tallest: number = 0;
+      let ratioSum: number = 0;
       for (let i: number = 0; i < urls.length; i++) {
         const pixels: image.PixelMap | null = await proxyImageResolver.loadForViewer(urls[i], true);
         if (pixels === null) {
           return null;
         }
         loaded.push(pixels);
-        const slice: SlicePixels | null = this.readSlice(pixels);
-        if (slice === null) {
+        const info: image.ImageInfo = pixels.getImageInfoSync();
+        const width: number = info.size.width;
+        const height: number = info.size.height;
+        if (width <= 0 || height <= 0) {
           return null;
         }
-        if (i === 0) {
-          targetHeight = slice.height;
+        maps.push(pixels);
+        nativeSizes.push({ width: width, height: height });
+        tallest = Math.max(tallest, height);
+        ratioSum += width / height;
+      }
+      if (tallest <= 0 || ratioSum <= 0) {
+        return null;
+      }
+      // Clarity first: keep the tallest native height whenever the canvas
+      // budget allows it. Only pathological total widths force it down.
+      const targetHeight: number = Math.max(1, Math.min(tallest,
+        PhotoStitchService.MAX_HEIGHT,
+        Math.floor(PhotoStitchService.MAX_TOTAL_WIDTH / ratioSum)));
+
+      // Pass 2: resize only the mismatched slices with high-quality
+      // antialiasing, preserve their aspect ratio, then pack their pixels.
+      const slices: SlicePixels[] = [];
+      let totalWidth: number = 0;
+      for (let i: number = 0; i < maps.length; i++) {
+        const size: SliceSize = nativeSizes[i];
+        const pixels: image.PixelMap = maps[i];
+        if (size.height !== targetHeight) {
+          const factor: number = targetHeight / size.height;
+          const scaledWidth: number = Math.max(1, Math.round(size.width * factor));
+          try {
+            // SDK recommends mipmapped bilinear when zooming out and cubic
+            // interpolation when zooming in; both favour retained detail.
+            const level: image.AntiAliasingLevel = factor < 1 ?
+              image.AntiAliasingLevel.MEDIUM : image.AntiAliasingLevel.HIGH;
+            await pixels.scale(scaledWidth / size.width, factor, level);
+          } catch (error) {
+            return null;
+          }
         }
-        // Slices of a split image share the same height. Skip a mismatched
-        // strip rather than distorting the whole canvas.
-        if (slice.height !== targetHeight) {
+        const slice: SlicePixels | null = this.readSlice(pixels);
+        if (slice === null || slice.height !== targetHeight) {
           return null;
         }
         slices.push(slice);
+        totalWidth += slice.width;
       }
-
-      let totalWidth: number = 0;
-      for (let i: number = 0; i < slices.length; i++) {
-        totalWidth += slices[i].width;
-      }
-      if (totalWidth <= 0 || targetHeight <= 0 ||
-        totalWidth > PhotoStitchService.MAX_TOTAL_WIDTH ||
-        targetHeight > PhotoStitchService.MAX_HEIGHT) {
+      if (totalWidth <= 0 || totalWidth > PhotoStitchService.MAX_TOTAL_WIDTH + urls.length) {
         return null;
       }
 
