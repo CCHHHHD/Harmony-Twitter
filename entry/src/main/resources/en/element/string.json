@@ -13167,30 +13167,6 @@
     {
       "name": "compose_publish_background",
       "value": "Publishing in the background, you can leave now"
-    },
-    {
-      "name": "data_restore_title",
-      "value": "Restore from backup"
-    },
-    {
-      "name": "data_restore_desc",
-      "value": "Restore sign-in and all settings from a local backup file"
-    },
-    {
-      "name": "data_restore_confirm",
-      "value": "Restore"
-    },
-    {
-      "name": "data_restore_message",
-      "value": "This overwrites the current sign-in and all settings, and requires a restart. Only use a backup you created from your own previous install."
-    },
-    {
-      "name": "data_restore_done",
-      "value": "Restored %s entries. Please restart the app"
-    },
-    {
-      "name": "data_restore_failed",
-      "value": "Restore failed. Check the backup file"
     }
   ]
 }
