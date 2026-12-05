@@ -14,6 +14,7 @@ Harmony Twitter 独立版本起点，基于 `haohaoai0/HarmonyX` v3.9.0 公开�
 - 统一开发者署名为「原开发者 haohaoai0 / Harmony Twitter 二次开发」；应用版本号改为 `1.0.0`（`versionCode` 50）。
 - 保留此前的去广告/去诱导付费、包体瘦身、20 图发布、后台上传、推特切片拼接与信息流流畅度改动。
 - 提供两个未签名 HAP 构建：`com.harmony.twitter`（主线）与 `com.haohaoai0.harmonx`（原包名兼容）。
+- 修复打开帖子再返回后信息流位置上跳两三条帖子的问题；批量保存原图改为一次确认保存全部静态原图。
 
 ## 3.9.0 — 2026-11-10
 

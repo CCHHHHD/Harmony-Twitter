@@ -76,6 +76,8 @@
 ## 5. 流畅度修复
 
 - `Index.ets`：`appendTimeline()` 使用 `Set` 去重；`rememberHomeVisibleItem()` 改为从 `TimelinePageDataSource` 读取可见行。
+- 返回帖子后的信息流位置：锚点帖子的 ID 与 `rect.y` 必须来自同一行；恢复时按数据源行索引定位，不再用「帖子序号 + 1」推算，修复返回后比点开前高两三条帖子的问题。全屏帖子不改变信息流几何布局，打开/关闭时不再触发无谓的程序化滚动恢复。
+- 批量保存原图：`MediaDownloadService.downloadImages()` 始终走图库批量创建对话框（一次确认保存全部），安全保存按钮的单击授权只用于单张保存；含 GIF 的混合批次先把所有静态原图合并成一次批量保存。
 - `VideoPosterStore.ets`：淘汰时释放 PixelMap。
 - `PostViewCounts.ets`：revision 批量刷新，避免逐条刷新。
 - `PostTime.ets`、`MentionText.ets`：增加缓存。

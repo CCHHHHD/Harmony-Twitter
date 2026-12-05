@@ -1644,15 +1644,27 @@ export struct PhotoViewer {
       promptAction.showToast({ message: this.text(message), duration: 2200 });
     };
     if (all && this.items.some((item: PhotoViewerPhoto): boolean => item.animation != null)) {
-      // The image batch API cannot accept MP4-backed GIFs. Preserve each item's
-      // media kind and stop if the user cancels a destination dialog.
+      // The image batch API cannot accept MP4-backed GIFs. Save every still
+      // original in one confirmed batch, then handle the GIFs individually.
       let result: number = MEDIA_DOWNLOAD_SUCCESS;
       const items: PhotoViewerPhoto[] = this.items.slice();
+      const stillUrls: string[] = [];
       for (let i: number = 0; i < items.length; i++) {
+        if (items[i].animation === null) { stillUrls.push(items[i].originalUrl); }
+      }
+      if (stillUrls.length > 0) {
         result = await new Promise<number>((resolve): void => {
-          this.downloadItem(context, items[i], mediaId + '-' + i.toString(), false, resolve);
+          mediaDownloadService.downloadImages(context, stillUrls, mediaId + '-images', resolve);
         });
-        if (result !== MEDIA_DOWNLOAD_SUCCESS) { break; }
+      }
+      if (result === MEDIA_DOWNLOAD_SUCCESS) {
+        for (let i: number = 0; i < items.length; i++) {
+          if (items[i].animation === null) { continue; }
+          result = await new Promise<number>((resolve): void => {
+            this.downloadItem(context, items[i], mediaId + '-' + i.toString(), false, resolve);
+          });
+          if (result !== MEDIA_DOWNLOAD_SUCCESS) { break; }
+        }
       }
       completed(result);
     } else if (all) {

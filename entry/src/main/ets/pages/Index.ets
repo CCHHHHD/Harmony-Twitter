@@ -1874,21 +1874,39 @@ struct Index {
     // 直接从当前数据源读取可见行，复杂度 O(1)。
     const source: TimelinePageDataSource = this.homePageDataSource(this.homeTabIndex());
     const item: number = Math.max(0, Math.min(first, source.contentCount()));
-    // Read while the old layout is still live. During a breakpoint change the
-    // old Scroller can already be detached or bound to a new, topmost viewport.
-    try {
-      const rect: RectResult = this.getHomeScroller().getItemRect(item);
-      if (rect.height <= 0 || !Number.isFinite(rect.y)) { return; }
-      this.homeVisiblePostOffset = rect.y;
-    } catch (_error) { return; }
     this.homeFirstVisibleItem = item;
+    // The anchor is the post just above the first fully visible row. The
+    // offset MUST come from that same row; mixing its id with the next row's
+    // y makes every restore land several posts too high.
+    let anchor: number = item;
     let visibleId: string = '';
     for (let i: number = item - 1; i >= 0; i--) {
       const row: TimelinePageItem = source.getData(i);
-      if (row.tweet !== null) { visibleId = row.tweet.id; break; }
+      if (row.tweet !== null) { visibleId = row.tweet.id; anchor = i; break; }
     }
+    // Read while the old layout is still live. During a breakpoint change the
+    // old Scroller can already be detached or bound to a new, topmost viewport.
+    try {
+      const rect: RectResult = this.getHomeScroller().getItemRect(anchor);
+      if (rect.height <= 0 || !Number.isFinite(rect.y)) { return; }
+      this.homeVisiblePostOffset = rect.y;
+    } catch (_error) { return; }
     this.homeVisiblePostId = visibleId;
     this.homeViewportHasAnchor = true;
+  }
+
+  // Map the anchored post back to a data-source row. A tweet index + 1 is not
+  // safe once promotion/header rows exist, and it was the reason a restored
+  // feed jumped a few posts upward.
+  private homeRowIndexForAnchor(id: string, fallback: number): number {
+    if (id.length === 0) { return fallback; }
+    const source: TimelinePageDataSource = this.homePageDataSource(this.homeTabIndex());
+    const count: number = source.contentCount();
+    for (let i: number = 1; i <= count; i++) {
+      const row: TimelinePageItem = source.getData(i);
+      if (row.tweet !== null && row.tweet.id === id) { return i; }
+    }
+    return fallback;
   }
 
   private onHomeViewportAppear(index: number, kind: string): void {
@@ -1928,9 +1946,9 @@ struct Index {
       // A rotation can unmount desktop/WaterFlow before its replacement List
       // appears. Keep the anchor pending until that replacement is attached.
       if (!this.homeViewportReady) { return; }
-      const posts: Tweet[] = this.filteredTimeline();
-      const found: number = posts.findIndex((post: Tweet): boolean => post.id === this.homeVisiblePostId);
-      const item: number = found >= 0 ? found + 1 : Math.min(this.homeFirstVisibleItem, posts.length);
+      const source: TimelinePageDataSource = this.homePageDataSource(this.homeTabIndex());
+      const fallback: number = Math.min(this.homeFirstVisibleItem, source.contentCount());
+      const item: number = this.homeRowIndexForAnchor(this.homeVisiblePostId, fallback);
       try {
         this.getHomeScroller().scrollToIndex(item, false, ScrollAlign.START,
           { extraOffset: LengthMetrics.vp(-this.homeVisiblePostOffset) });
@@ -2192,8 +2210,12 @@ struct Index {
   }
 
   private onContentDestinationChange(): void {
-    this.beginHomeViewportChange();
+    // A full-page post keeps the feed geometry unchanged: the platform already
+    // preserves its scroll state. Only restore programmatically when the feed
+    // actually switched between stack and split layout.
+    const previousMode: NavigationMode = this.mainNavigationMode;
     this.updateNavigationMode();
+    if (this.mainNavigationMode !== previousMode) { this.beginHomeViewportChange(); }
     this.syncAllWaterFlowSections();
   }
 

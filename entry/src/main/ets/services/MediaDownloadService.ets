@@ -305,13 +305,9 @@ export class MediaDownloadService {
   // file exports ask the system picker for each destination.
   downloadImages(context: common.UIAbilityContext, urls: string[], mediaId: string,
     callback: MediaDownloadCallback): void {
-    if (downloadLocationStore.method(context) === MediaSaveMethod.SECURE_BUTTON) {
-      if (urls.length === 0 || urls.some((url: string): boolean => url.length === 0)) {
-        callback(MEDIA_DOWNLOAD_FAILED); return;
-      }
-      this.saveSecureImages(context, urls, mediaId).then(callback).catch((): void => callback(MEDIA_DOWNLOAD_FAILED));
-      return;
-    }
+    // A batch always uses the gallery's multi-asset dialog (or the chosen
+    // folder), so one confirmation saves every original. The SaveButton grant
+    // is single-use and would require one tap per image.
     if (downloadLocationStore.useDownloads(context)) {
       downloadLocationStore.prepare(context).then((ready: boolean): void => {
         if (ready) { this.startImageDownloads(context, urls, mediaId, callback); }
@@ -320,16 +316,6 @@ export class MediaDownloadService {
       return;
     }
     this.startImageDownloads(context, urls, mediaId, callback);
-  }
-
-  private async saveSecureImages(context: common.UIAbilityContext, urls: string[], mediaId: string): Promise<number> {
-    const pending: Promise<number>[] = [];
-    for (let index: number = 0; index < urls.length; index++) {
-      pending.push(this.secureSave(context, urls[index], mediaId + '-' + index.toString(), false));
-    }
-    const results: number[] = await Promise.all(pending);
-    for (const result of results) { if (result !== MEDIA_DOWNLOAD_SUCCESS) { return result; } }
-    return MEDIA_DOWNLOAD_SUCCESS;
   }
 
   private secureSave(context: common.UIAbilityContext, url: string, mediaId: string, isVideo: boolean): Promise<number> {
@@ -442,20 +428,6 @@ export class MediaDownloadService {
 
   private async copyImagesToDestination(context: common.UIAbilityContext,
     files: DownloadedMediaFile[]): Promise<number> {
-    if (downloadLocationStore.method(context) === MediaSaveMethod.SECURE_BUTTON) {
-      const pending: Promise<number>[] = [];
-      for (const file of files) {
-        pending.push(this.secureSave(context,
-          file.sourcePath.startsWith('file://') ? file.sourcePath : fileUri.getUriFromPath(file.sourcePath), file.title, false)
-          .then((result: number): number => {
-            if (result === MEDIA_DOWNLOAD_SUCCESS && file.taskId.length > 0) { downloadManager.saveCompleted(file.taskId, context); }
-            return result;
-          }));
-      }
-      const results: number[] = await Promise.all(pending);
-      for (const result of results) { if (result !== MEDIA_DOWNLOAD_SUCCESS) { return result; } }
-      return MEDIA_DOWNLOAD_SUCCESS;
-    }
     if (!downloadLocationStore.useDownloads(context)) { return this.copyImagesToGallery(context, files); }
     for (let i: number = 0; i < files.length; i++) {
       const file: DownloadedMediaFile = files[i];
