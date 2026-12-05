@@ -13167,6 +13167,30 @@
     {
       "name": "compose_publish_background",
       "value": "正在背景發布，可以放心離開"
+    },
+    {
+      "name": "data_restore_title",
+      "value": "從備份恢復資料"
+    },
+    {
+      "name": "data_restore_desc",
+      "value": "從本機備份檔案恢復帳號登入與全部設定"
+    },
+    {
+      "name": "data_restore_confirm",
+      "value": "恢復"
+    },
+    {
+      "name": "data_restore_message",
+      "value": "將覆蓋目前帳號登入狀態與所有設定，恢復後需要重新啟動應用程式。請先確認備份檔案來自你自己的舊版本。"
+    },
+    {
+      "name": "data_restore_done",
+      "value": "已恢復 %s 項設定，請重新啟動應用程式"
+    },
+    {
+      "name": "data_restore_failed",
+      "value": "恢復失敗，請檢查備份檔案"
     }
   ]
 }

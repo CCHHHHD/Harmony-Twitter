@@ -14,6 +14,8 @@ import { destinationTitleBarStyle } from '../utils/DestinationTitleBar';
 import { ResponsiveLayout } from '../utils/ResponsiveLayout';
 import { cardSurfaceColor, pageSurfaceColor } from '../utils/ThemeColors';
 import { effectiveAppLocale, isAppRtl, STORAGE_KEY_APP_LOCALE } from '../utils/AppLocale';
+import { dataTransferService, BackupPayload } from '../services/DataTransferService';
+import { promptAction } from '@kit.ArkUI';
 
 const PROJECT_URL: string = 'https://github.com/CCHHHHD/Harmony-Twitter';
 const RELEASES_URL: string = PROJECT_URL + '/releases';
@@ -63,6 +65,29 @@ struct About {
         entities: ['entity.system.browsable'], uri: url });
     } catch (error) {
       this.linkFailed = true;
+    }
+  }
+
+  private async restoreFromBackup(): Promise<void> {
+    const context: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    try {
+      const payload: BackupPayload | null = await dataTransferService.selectBackupFile(context);
+      if (payload === null) { return; }
+      const result: promptAction.ShowDialogSuccessResponse = await this.getUIContext().getPromptAction().showDialog({
+        title: $r('app.string.data_restore_title'),
+        message: $r('app.string.data_restore_message'),
+        buttons: [
+          { text: $r('app.string.compose_cancel'), color: this.accentColor },
+          { text: $r('app.string.data_restore_confirm'), color: this.accentColor }
+        ]
+      });
+      if (result.index !== 1) { return; }
+      const count: number = await dataTransferService.applyBackup(context, payload);
+      this.getUIContext().getPromptAction().showToast({
+        message: $r('app.string.data_restore_done', count.toString())
+      });
+    } catch (error) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.data_restore_failed') });
     }
   }
 
@@ -241,6 +266,9 @@ struct About {
               $r('app.string.help_intro'), (): void => {
                 this.pageStack.pushPath({ name: 'HelpCenter' });
               })
+            Divider().color($r('app.color.divider'))
+            this.ActionRow($r('sys.symbol.arrow_down_to_line'), $r('app.string.data_restore_title'),
+              $r('app.string.data_restore_desc'), (): void => { this.restoreFromBackup(); })
           }
           .width('100%')
           .backgroundColor(pageReadingSurfaceColor(cardSurfaceColor(this.displayMode, this.darkSurface), this.pageBackgroundValue))

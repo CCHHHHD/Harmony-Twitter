@@ -13167,6 +13167,30 @@
     {
       "name": "compose_publish_background",
       "value": "正在后台发布，可以放心退出"
+    },
+    {
+      "name": "data_restore_title",
+      "value": "从备份恢复数据"
+    },
+    {
+      "name": "data_restore_desc",
+      "value": "从本地备份文件恢复账号登录与全部设置"
+    },
+    {
+      "name": "data_restore_confirm",
+      "value": "恢复"
+    },
+    {
+      "name": "data_restore_message",
+      "value": "将覆盖当前账号登录状态与所有设置，恢复后需要重启应用。建议先确认备份文件来自你自己的旧版本。"
+    },
+    {
+      "name": "data_restore_done",
+      "value": "已恢复 %s 项设置，请重启应用"
+    },
+    {
+      "name": "data_restore_failed",
+      "value": "恢复失败，请检查备份文件"
     }
   ]
 }
