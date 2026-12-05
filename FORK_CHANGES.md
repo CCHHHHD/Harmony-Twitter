@@ -24,7 +24,9 @@
 
 ## 2. 去除广告、公告与诱导付费
 
-- `entry/src/main/ets/services/XXAuthService.ets`：`announcements()` 直接返回空列表，不再请求 `/announcements`，关闭每次打开公告弹窗。
+- `entry/src/main/ets/services/XXAuthService.ets`：公告、使用指南、版本列表、版本检查、变量配置全部改为本地空返回，不再请求任何远端公告/更新接口。
+- `entry/src/main/ets/pages/About.ets`、`SettingsCatalog.ets`：移除应用公告、使用指南、检查更新、版本历史入口及搜索关键词。
+- 删除 `entry/src/main/ets/components/XXAuthPopupHost.ets` 与 `entry/src/main/ets/services/XXAuthUpdateService.ets`；`Index.ets` 不再挂载公告弹窗宿主。
 - `entry/src/main/ets/services/XXAuthSupporterService.ets`：`verify()` 不再请求 `https://api.xxauth.com/open/v1/card/login`，始终返回无效卡密。
 - `entry/src/main/ets/pages/SidebarItems.ets`、`SettingsCatalog.ets`、`About.ets`、`Index.ets`、`XXAuthPopupHost.ets`：移除“支持 HarmonyX / 爱发电 / 收款码 / 卡密兑换”等入口与推广内容。
 - 删除文件：
