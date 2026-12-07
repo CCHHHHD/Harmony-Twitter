@@ -360,6 +360,7 @@ struct MyPage {
     } catch (error) {
     }
   }
+}
 ```
 
 > 若页面在 `Navigation` / `NavDestination` 里，`onPageShow` / `onPageHide` 不会触发，改用 `onShown` / `onHidden`，并在 `aboutToDisappear` 兜底注销。
