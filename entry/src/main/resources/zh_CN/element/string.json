@@ -2350,7 +2350,7 @@
     },
     {
       "name": "settings_filter_keywords_desc",
-      "value": "每行一个关键词，命中正文或引用正文时隐藏。"
+      "value": "每行一个关键词。命中的帖子会整条模糊显示，点击即可查看。"
     },
     {
       "name": "settings_filter_keywords_placeholder",
@@ -13167,6 +13167,130 @@
     {
       "name": "compose_publish_background",
       "value": "正在后台发布，可以放心退出"
+    },
+    {
+      "name": "profile_media_all",
+      "value": "全部"
+    },
+    {
+      "name": "profile_original_tab",
+      "value": "主题帖"
+    },
+    {
+      "name": "profile_search_in_posts",
+      "value": "在此账号的帖子中搜索"
+    },
+    {
+      "name": "profile_search_hint",
+      "value": "输入关键词，也可用 since:2023-01-01 until:2023-12-31 缩小范围"
+    },
+    {
+      "name": "profile_search_go",
+      "value": "搜索"
+    },
+    {
+      "name": "profile_rate_limited",
+      "value": "加载过于频繁，X 已临时限制此账号的访问。请打开 X 官方 App 完成人机验证，或等待限制自动解除后重试。"
+    },
+    {
+      "name": "profile_rate_limit_verify",
+      "value": "打开 X 验证页面"
+    },
+    {
+      "name": "post_keyword_shield_title",
+      "value": "已按屏蔽词隐藏"
+    },
+    {
+      "name": "post_keyword_shield_hint",
+      "value": "命中："
+    },
+    {
+      "name": "post_keyword_shield_reveal",
+      "value": "点击显示内容"
+    },
+    {
+      "name": "rotate_screen",
+      "value": "旋转屏幕"
+    },
+    {
+      "name": "query_chip_since",
+      "value": "起始"
+    },
+    {
+      "name": "query_chip_until",
+      "value": "截止"
+    },
+    {
+      "name": "profile_feed_cap_hint",
+      "value": "已加载较多帖子，为避免卡顿已停止自动翻页。找旧帖请用搜索，或手动继续加载"
+    },
+    {
+      "name": "profile_load_more_manual",
+      "value": "仍要继续加载"
+    },
+    {
+      "name": "profile_search_keyword_hint",
+      "value": "输入关键词（可留空，只按日期找）"
+    },
+    {
+      "name": "profile_search_date_hint",
+      "value": "日期可选：点下方按钮选择起止日期，点 × 清除"
+    },
+    {
+      "name": "side_feed_bookmarks",
+      "value": "信息流书签"
+    },
+    {
+      "name": "feed_bookmark_sheet_title",
+      "value": "信息流书签"
+    },
+    {
+      "name": "feed_bookmark_hint",
+      "value": "点书签直接跳到那条帖子继续往后刷，它前面的内容不会重新加载。离开页面或闪退前会自动记住最后的位置。"
+    },
+    {
+      "name": "feed_bookmark_save_current",
+      "value": "记住当前位置"
+    },
+    {
+      "name": "feed_bookmark_saved",
+      "value": "已记住当前位置"
+    },
+    {
+      "name": "feed_bookmark_no_position",
+      "value": "当前位置还没有可记住的帖子"
+    },
+    {
+      "name": "feed_bookmark_resume",
+      "value": "书签续读"
+    },
+    {
+      "name": "feed_bookmark_back_latest",
+      "value": "回到最新"
+    },
+    {
+      "name": "feed_bookmark_empty",
+      "value": "还没有书签。刷到不想继续的位置，点「记住当前位置」即可。"
+    },
+    {
+      "name": "feed_bookmark_delete",
+      "value": "删除书签"
+    },
+    {
+      "name": "feed_bookmark_menu",
+      "value": "信息流书签"
+    },
+    {
+      "name": "feed_bookmark_last_left",
+      "value": "上次离开的位置"
+    },
+    {
+      "name": "feed_bookmark_all_hint",
+      "value": "点书签会打开那个人的主页并停在那条帖子，继续往下看，前面的内容不会重新加载。位置在个人主页右上角「…」里记录。"
+    },
+    {
+      "name": "feed_bookmark_empty_all",
+      "value": "还没有阅读位置。打开某个人的主页，点右上角「…」→「记住当前位置」。"
     }
   ]
 }

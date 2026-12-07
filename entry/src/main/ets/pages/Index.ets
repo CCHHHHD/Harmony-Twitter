@@ -2,7 +2,8 @@
 // Licensed under Apache-2.0. See LICENSE and NOTICE.
 // Change details: FORK_CHANGES.md
 
-import { STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE } from '../services/SidebarSettingsStore';
+import { sidebarSettingsStore, STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE, STORAGE_KEY_SIDEBAR_DRAWER_OPEN } from '../services/SidebarSettingsStore';
+import { feedBookmarkStore, FeedBookmark } from '../services/FeedBookmarkStore';
 import { CrashRecoveryNotice } from '../components/CrashRecoveryNotice';
 import { mediaViewerNavigationTransition } from '../utils/MediaViewerNavigation';
 import { PostTranslationOptionsHost } from '../components/PostTranslationOptionsHost';
@@ -20,7 +21,7 @@ import { localGroupTimelineService } from '../services/LocalGroupTimelineService
 import { AccountGroupsBuilder, AccountGroupEditorBuilder } from './AccountGroups';
 import { HomeSourceOptionsSheet } from '../components/HomeTimelineSheets';
 import { pinnedHomeListStore } from '../services/PinnedHomeListStore';
-import { STORAGE_KEY_VIDEO_FULLSCREEN_OWNER } from '../utils/AppWindowOrientation';
+import { STORAGE_KEY_VIDEO_FULLSCREEN_OWNER, appWindowOrientation } from '../utils/AppWindowOrientation';
 import { listStateStore, STORAGE_KEY_LIST_REVISION } from '../services/ListStateStore';
 import { XListParser } from '../services/XListParser';
 import type { ListRow, ListPage } from '../models/Tweet';
@@ -64,7 +65,8 @@ import common from '@ohos.app.ability.common';
 import webview from '@ohos.web.webview';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { preferences } from '@kit.ArkData';
-import { ColorMetrics, curves, FrameCallback, LengthMetrics, SymbolGlyphModifier, uiMaterial } from '@kit.ArkUI';
+import { ColorMetrics, curves, FrameCallback, LengthMetrics, SymbolGlyphModifier, uiMaterial, window } from '@kit.ArkUI';
+import { sensor } from '@kit.SensorServiceKit';
 import {
   BottomBuilderShowType,
   DividerShowType,
@@ -310,7 +312,7 @@ import {
   DEFAULT_BOTTOM_BAR_PAGES_MASK,
   STORAGE_KEY_BOTTOM_BAR_VISIBLE, STORAGE_KEY_BOTTOM_BAR_PAGES
 } from '../services/BottomBarSettingsStore';
-import type { UserDetailRouteParam } from './UserDetail';
+import type { UserDetailRouteParam, ProfileResumeParam } from './UserDetail';
 import { DesktopNavRail } from '../components/DesktopNavRail';
 import { DesktopSettingsHost } from '../components/DesktopSettingsHost';
 import { CreatorStudioBuilder } from './CreatorStudio';
@@ -639,6 +641,9 @@ struct Index {
   private sidebarNavPathStack: NavPathStack = new NavPathStack();
   private sidebarScroller: Scroller = new Scroller();
   @StorageProp(STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE) private sidebarSearchCapsuleEnabled: boolean = false;
+  // Persisted choice for the expanded rail. Layout changes read it, user taps
+  // write it, so rotation and relaunch both land on the same state.
+  @StorageProp(STORAGE_KEY_SIDEBAR_DRAWER_OPEN) private sidebarDrawerOpenPref: boolean = true;
   private sidebarSearchCapsuleBuilder: CustomBuilder = (): void => { this.SidebarSearchCapsule(); };
   private sidebarSearchMaterialCache: TitleBarControlMaterialCache = new TitleBarControlMaterialCache();
   private sideBarPanelBuilder: CustomBuilder = (): void => { this.SideBarPanelBuilder(SIDEBAR_MATERIAL_SYSTEM); };
@@ -706,6 +711,15 @@ struct Index {
   @State private searchSuggestionLoading: boolean = false;
   @State private searchSuggestionFailed: boolean = false;
   @State private searchEntryText: string = '';
+  // True when the input page was opened from an existing result set. That page
+  // is a filter editor, so it hides the history/trend suggestions and only
+  // offers the submit row.
+  @State private searchEntryFromResults: boolean = false;
+  // Operators parsed out of the active query so the search UI can show dates
+  // and account filters as chips instead of raw from:/since:/until: text.
+  @State private queryChipFrom: string = '';
+  @State private queryChipSince: string = '';
+  @State private queryChipUntil: string = '';
   private searchSuggestionTimer: number = -1;
   private searchSuggestionRevision: number = 0;
   // Set by hashtag taps anywhere in the app; this root consumes it, switches to
@@ -741,6 +755,10 @@ struct Index {
   @StorageLink('harmonyx.open_messages_request') @Watch('onMessageLaunchRequested')
   messageLaunchRequest: number = 0;
   @State private showLinkPreview: boolean = false;
+  // Reading positions gathered from every profile, listed in the drawer so a
+  // fresh launch can jump straight back into one.
+  @State private showFeedBookmarks: boolean = false;
+  @State private feedBookmarks: FeedBookmark[] = [];
   @State private showStartupCover: boolean = startupSession.claimCover();
   @State private startupFromForeground: boolean = false;
   @StorageProp(SPLASH_OPEN_REQUEST) @Watch('onSplashOpenRequested') private splashOpenRequest: number = 0;
@@ -943,6 +961,30 @@ struct Index {
     AppStorage.get<number>('harmonyx.status_bar_height') ?? 0;
   @StorageProp('harmonyx.navigation_indicator_height') navigationIndicatorHeight: number =
     AppStorage.get<number>('harmonyx.navigation_indicator_height') ?? 0;
+  // Manual rotation: with the system rotation lock on, the window never turns,
+  // so a temporary glass button offers the orientation the device is already
+  // held in. It only appears after the device actually turns.
+  @State private rotateHintVisible: boolean = false;
+  @State private rotateTargetLandscape: boolean = false;
+  @State private rotateIconAngle: number = 0;
+  private gravityListener: ((data: sensor.GravityResponse) => void) | null = null;
+  private rotateHintTimer: number = -1;
+  private rotateMismatchSince: number = 0;
+  private lastDeviceLandscape: boolean = false;
+  private hasDeviceLandscape: boolean = false;
+  private rotateAppliedAt: number = 0;
+  // While true the window follows the sensor rather than the locked desktop
+  // orientation; the declared policy comes back as soon as the hand returns to
+  // the orientation the system had locked it to.
+  private rotateFollowing: boolean = false;
+  private rotateRestoreLandscape: boolean = false;
+  private rotateRestoreSince: number = 0;
+  private rotateProbeWidth: number = 0;
+  private rotateProbeHeight: number = 0;
+  private rotateFallbackTimer: number = -1;
+  // Once the offer times out, the same hold must not bring it back: only a new
+  // turn of the device, or the window catching up, re-arms it.
+  private rotateOfferSuppressed: boolean = false;
   @StorageProp(XXAUTH_PROMOTION_POST) @Watch('onPromotionPostChanged') promotionPostJson: string = '';
   private api: XApiClient = new XApiClient();
   // Private-interface client (cookie session). Independent from `api`, which
@@ -1065,6 +1107,16 @@ struct Index {
     this.photoOverlayStack.disableAnimation(this.reduceMotion);
   }
 
+  onPageShow(): void {
+    this.startOrientationWatch();
+  }
+
+  onPageHide(): void {
+    // The gravity sensor has no business running while the app is in the
+    // background; the hint is rebuilt on the next visible sample.
+    this.stopOrientationWatch();
+  }
+
   aboutToAppear(): void {
     this.onMotionPreferenceChanged();
     this.homePageAlive = true;
@@ -1080,6 +1132,7 @@ struct Index {
     this.onBreakpointChange();
     this.bindHdsTabScrollers();
     this.watchConnectivity();
+    this.startOrientationWatch();
     this.homeFeedMode = this.defaultHomeFeedMode;
     this.statusLine = this.text($r('app.string.status_loading'));
     this.loadSearchHistory();
@@ -1128,6 +1181,7 @@ struct Index {
       this.topicPauseTimer = -1;
     }
     this.connectivity.stop();
+    this.stopOrientationWatch();
     this.stopNotificationPolling();
     if (this.midAutumnGreetingTimer >= 0) {
       clearTimeout(this.midAutumnGreetingTimer);
@@ -1145,6 +1199,206 @@ struct Index {
     this.hdsTabsController.unbindScroller(this.getNotificationsScroller());
     this.hdsTabsController.unbindScroller(this.messagesScroller);
     this.hdsTabsController.unbindScroller(this.profileScroller);
+  }
+
+  // --- Manual rotation -----------------------------------------------------
+  // The declared orientation follows the desktop, so a locked system keeps the
+  // app upright while the device is turned. The button hands the window to the
+  // sensor instead: the AUTO_ROTATION_* modes are the ones the rotation switch
+  // in Control Panel does not gate (players rely on this), so the system turns
+  // to the side the device is actually held in — left or right — instead of one
+  // fixed landscape that no enum of ours can steer.
+
+  private startOrientationWatch(): void {
+    if (this.gravityListener !== null) { return; }
+    const listener: (data: sensor.GravityResponse) => void = (data: sensor.GravityResponse): void => {
+      this.onGravitySample(data.x, data.y);
+    };
+    try {
+      sensor.on(sensor.SensorId.GRAVITY, listener, { interval: 200000000 });
+      this.gravityListener = listener;
+    } catch (error) {
+      this.gravityListener = null;
+    }
+  }
+
+  private stopOrientationWatch(): void {
+    const listener: ((data: sensor.GravityResponse) => void) | null = this.gravityListener;
+    this.gravityListener = null;
+    this.hideRotateHint();
+    this.cancelRotateFallback();
+    this.rotateMismatchSince = 0;
+    this.rotateRestoreSince = 0;
+    if (listener === null) { return; }
+    try {
+      sensor.off(sensor.SensorId.GRAVITY, listener);
+    } catch (error) {
+    }
+  }
+
+  // Only the portrait/landscape class matters now: which of the two landscapes
+  // the device is in is settled by the system once the window follows it.
+  private onGravitySample(x: number, y: number): void {
+    const horizontal: number = Math.abs(x);
+    const vertical: number = Math.abs(y);
+    // Flat on a table: neither axis dominates, so there is nothing to offer.
+    if (horizontal < 3 && vertical < 3) { return; }
+    const landscape: boolean = horizontal > vertical;
+    const turned: boolean = !this.hasDeviceLandscape || landscape !== this.lastDeviceLandscape;
+    this.hasDeviceLandscape = true;
+    this.lastDeviceLandscape = landscape;
+    if (turned) {
+      this.rotateOfferSuppressed = false;
+      this.rotateMismatchSince = 0;
+    }
+    // While the window follows the sensor there is nothing to offer: it is
+    // already turning with the hand, both landscape sides included.
+    if (this.rotateFollowing) {
+      this.hideRotateHint();
+      const now: number = Date.now();
+      if (now - this.rotateAppliedAt < 700) {
+        this.rotateRestoreSince = 0;
+        return;
+      }
+      // Passing through portrait on the way to the other landscape must not
+      // end the follow: the locked orientation has to be actually held.
+      if (landscape !== this.rotateRestoreLandscape) {
+        this.rotateRestoreSince = 0;
+        return;
+      }
+      if (this.rotateRestoreSince === 0) {
+        this.rotateRestoreSince = now;
+        return;
+      }
+      if (now - this.rotateRestoreSince < 500) { return; }
+      this.restoreDeclaredOrientation();
+      return;
+    }
+    const windowLandscape: boolean = this.windowWidth > this.windowHeight;
+    if (landscape === windowLandscape) {
+      this.rotateMismatchSince = 0;
+      this.rotateOfferSuppressed = false;
+      this.hideRotateHint();
+      return;
+    }
+    const now: number = Date.now();
+    if (turned || this.rotateMismatchSince === 0) {
+      this.rotateMismatchSince = now;
+      return;
+    }
+    // Wait for the hand to settle before offering anything.
+    if (now - this.rotateMismatchSince < 320) { return; }
+    if (now - this.rotateAppliedAt < 1400) { return; }
+    this.showRotateHint(landscape);
+  }
+
+  private showRotateHint(landscape: boolean): void {
+    this.rotateTargetLandscape = landscape;
+    // No direction claim on the glyph: the system picks the side, so only the
+    // portrait/landscape target is shown.
+    this.rotateIconAngle = landscape ? 90 : 0;
+    // Samples arrive every 200 ms; only the first one starts the countdown.
+    if (this.rotateHintVisible || this.rotateOfferSuppressed) { return; }
+    this.rotateHintVisible = true;
+    if (this.rotateHintTimer >= 0) { clearTimeout(this.rotateHintTimer); }
+    this.rotateHintTimer = setTimeout((): void => {
+      this.rotateHintTimer = -1;
+      this.rotateOfferSuppressed = true;
+      this.hideRotateHint();
+    }, 4200);
+  }
+
+  private hideRotateHint(): void {
+    if (this.rotateHintTimer >= 0) {
+      clearTimeout(this.rotateHintTimer);
+      this.rotateHintTimer = -1;
+    }
+    if (!this.rotateHintVisible) { return; }
+    this.rotateHintVisible = false;
+  }
+
+  private rotateAppNow(): void {
+    const toLandscape: boolean = this.rotateTargetLandscape;
+    // Remember which orientation the system had locked, so the app can hand
+    // itself back to that policy once the phone is held that way again.
+    this.rotateRestoreLandscape = this.windowWidth > this.windowHeight;
+    this.rotateFollowing = true;
+    this.rotateAppliedAt = Date.now();
+    this.rotateOfferSuppressed = true;
+    hapticTick();
+    this.hideRotateHint();
+    this.applyPreferredOrientation(toLandscape ?
+      window.Orientation.AUTO_ROTATION_LANDSCAPE : window.Orientation.AUTO_ROTATION_PORTRAIT);
+    this.scheduleRotateFallback(toLandscape);
+  }
+
+  private async applyPreferredOrientation(orientation: window.Orientation): Promise<void> {
+    try {
+      const mainWindow: window.Window = await window.getLastWindow(getContext(this));
+      await mainWindow.setPreferredOrientation(orientation);
+    } catch (error) {
+    }
+  }
+
+  private cancelRotateFallback(): void {
+    if (this.rotateFallbackTimer >= 0) { clearTimeout(this.rotateFallbackTimer); }
+    this.rotateFallbackTimer = -1;
+  }
+
+  // A build that still honours the rotation switch for AUTO_ROTATION would
+  // leave the window untouched; then ask for the plain orientation so the tap
+  // is never a no-op. The viewport is compared with the one from the moment of
+  // the tap: if the system has already turned it, a second request would turn
+  // the window a second time.
+  private scheduleRotateFallback(toLandscape: boolean): void {
+    this.cancelRotateFallback();
+    this.rotateProbeWidth = this.windowWidth;
+    this.rotateProbeHeight = this.windowHeight;
+    this.rotateFallbackTimer = setTimeout((): void => {
+      this.rotateFallbackTimer = -1;
+      if (!this.rotateFollowing) { return; }
+      if (this.windowWidth !== this.rotateProbeWidth || this.windowHeight !== this.rotateProbeHeight) { return; }
+      if ((this.windowWidth > this.windowHeight) === toLandscape) { return; }
+      this.applyPreferredOrientation(toLandscape ?
+        window.Orientation.USER_ROTATION_LANDSCAPE : window.Orientation.USER_ROTATION_PORTRAIT);
+    }, 1600);
+  }
+
+  private restoreDeclaredOrientation(): void {
+    this.rotateFollowing = false;
+    this.rotateRestoreSince = 0;
+    this.rotateAppliedAt = Date.now();
+    this.applyPreferredOrientation(appWindowOrientation());
+  }
+
+  // Sits inside the screen corner: the circle's own radius plus the inset keep
+  // it concentric with the display's rounded corner.
+  @Builder
+  private RotateHint(): void {
+    if (this.rotateHintVisible) {
+      Stack({ alignContent: Alignment.Center }) {
+        MaterialButton({
+          buttonWidth: 56, buttonHeight: 56, buttonRadius: 28,
+          surfaceColor: Color.Transparent, materialLevel: 2, applyShadow: true,
+          enableFallbackBlur: true, buttonMonopolizeEvents: true,
+          accessibilityLabel: this.text($r('app.string.rotate_screen')),
+          onButtonClick: (): void => this.rotateAppNow()
+        }) {
+          SymbolGlyph($r('sys.symbol.rectangle_portrait_rotate')).fontSize(24)
+            .fontColor([pageTextColor($r('app.color.text_primary'), this.pageBackgroundValue, Color.Transparent)])
+            .rotate({ angle: this.rotateIconAngle })
+            .animation({ duration: 180, curve: Curve.EaseOut })
+        }
+      }
+      .width(56)
+      .height(56)
+      .position({
+        x: Math.max(0, (this.windowWidth > 0 ? this.windowWidth : 390) - 74),
+        y: Math.max(0, (this.windowHeight > 0 ? this.windowHeight : 844) - this.navigationIndicatorHeight - 74)
+      })
+      .zIndex(60)
+      .transition(TransitionEffect.OPACITY.animation({ duration: 200, curve: Curve.EaseOut }))
+    }
   }
 
   private text(resource: Resource): string {
@@ -1381,11 +1635,17 @@ struct Index {
   private showSearchPage(query: string = ''): void {
     this.selectRootTabPage(EXPLORE_TAB_INDEX);
     const names: string[] = this.navPathStack.getAllPathName();
+    const openedFromResults: boolean = names[names.length - 1] === 'SearchResultsPage';
     if (names[names.length - 1] !== 'SearchResultsPage' && names[names.length - 1] !== 'SearchHistoryPage') {
       this.resetExploreSearchState();
     }
+    this.searchEntryFromResults = openedFromResults;
     this.loadSearchHistory();
-    this.onSearchInputChanged(query);
+    // Operators parsed out of the running query become editable chips and the
+    // field keeps only the keyword, so coming back from a profile date search
+    // no longer drops the date controls or restores since:/until: text.
+    this.syncQueryChips(query);
+    this.onSearchInputChanged(this.searchKeyword(query));
     if (names[names.length - 1] !== 'SearchHistoryPage') {
       this.navPathStack.pushPath({ name: 'SearchHistoryPage' });
     }
@@ -1414,7 +1674,14 @@ struct Index {
     const returnToResults: boolean = names[names.length - 2] === 'SearchResultsPage';
     this.cancelSearchSuggestions();
     this.searchEntryText = '';
-    if (!returnToResults) { this.resetExploreSearchState(); }
+    this.searchEntryFromResults = false;
+    if (returnToResults) {
+      // Leaving without submitting discards the chip edits and restores the
+      // filters that actually produced the visible results.
+      this.syncQueryChips(this.activeExploreQuery);
+    } else {
+      this.resetExploreSearchState();
+    }
     this.closeSearchPage();
     if (!returnToResults) { this.restoreExploreHomeTop(); }
   }
@@ -1438,7 +1705,11 @@ struct Index {
   private resetExploreSearchState(): void {
     this.cancelSearchSuggestions();
     this.searchEntryText = '';
+    this.searchEntryFromResults = false;
     this.searchText = '';
+    this.queryChipFrom = '';
+    this.queryChipSince = '';
+    this.queryChipUntil = '';
     this.activeExploreQuery = '';
     this.exploreResults = [];
     this.exploreUsers = [];
@@ -1501,7 +1772,12 @@ struct Index {
   }
 
   private submitSearchFromHeader(value: string, inResults: boolean): void {
-    const query: string = value.trim();
+    let query: string = value.trim();
+    // The entry page hides operators behind chips, so fold them back in when
+    // the reader edits only the keyword; otherwise the dates would be lost.
+    if (!inResults && this.hasQueryChips()) {
+      query = this.queryWithChips(query);
+    }
     if (query.length === 0) { return; }
     this.submitSearch(query, 'typed_query');
     if (inResults) {
@@ -2204,7 +2480,9 @@ struct Index {
       this.syncAllWaterFlowSections();
       return;
     }
-    this.showSideDrawer = !this.isDesktopLayout() && this.isLargeScreen();
+    // Rotation and breakpoint changes restore the remembered choice instead of
+    // forcing the rail back open behind the reader's back.
+    this.showSideDrawer = !this.isDesktopLayout() && this.isLargeScreen() && this.sidebarDrawerOpenPref;
     this.updateNavigationMode();
     this.syncAllWaterFlowSections();
   }
@@ -4936,6 +5214,91 @@ struct Index {
     this.exploreHomeNextToken = '';
   }
 
+  // The request keeps the full operator query; only the visible field is split
+  // so a profile date search reads as chips rather than since:/until: text.
+  private syncQueryChips(query: string): void {
+    const tokens: string[] = query.trim().split(/\s+/);
+    let from: string = '';
+    let since: string = '';
+    let until: string = '';
+    for (let i = 0; i < tokens.length; i++) {
+      const token: string = tokens[i];
+      if (token.startsWith('from:') && token.length > 5) {
+        from = token.substring(5);
+      } else if (token.startsWith('since:') && this.isIsoDay(token.substring(6))) {
+        since = token.substring(6);
+      } else if (token.startsWith('until:') && this.isIsoDay(token.substring(6))) {
+        until = token.substring(6);
+      }
+    }
+    this.queryChipFrom = from;
+    this.queryChipSince = since;
+    this.queryChipUntil = until;
+  }
+
+  private isIsoDay(value: string): boolean {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value);
+  }
+
+  private searchKeyword(query: string): string {
+    const tokens: string[] = query.trim().split(/\s+/);
+    const kept: string[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const token: string = tokens[i];
+      if (token.startsWith('from:') && token.length > 5) { continue; }
+      if (token.startsWith('since:') && this.isIsoDay(token.substring(6))) { continue; }
+      if (token.startsWith('until:') && this.isIsoDay(token.substring(6))) { continue; }
+      kept.push(token);
+    }
+    return kept.join(' ');
+  }
+
+  private queryWithChips(keyword: string): string {
+    const parts: string[] = [];
+    if (keyword.trim().length > 0) { parts.push(keyword.trim()); }
+    if (this.queryChipFrom.length > 0) { parts.push('from:' + this.queryChipFrom); }
+    if (this.queryChipSince.length > 0) { parts.push('since:' + this.queryChipSince); }
+    if (this.queryChipUntil.length > 0) { parts.push('until:' + this.queryChipUntil); }
+    return parts.join(' ');
+  }
+
+  private hasQueryChips(): boolean {
+    return this.queryChipFrom.length > 0 || this.queryChipSince.length > 0 || this.queryChipUntil.length > 0;
+  }
+
+  private removeQueryChip(which: string): void {
+    if (which === 'from') { this.queryChipFrom = ''; }
+    else if (which === 'since') { this.queryChipSince = ''; }
+    else { this.queryChipUntil = ''; }
+    this.resubmitQueryChips();
+  }
+
+  private pickQueryDate(which: string): void {
+    const current: string = which === 'since' ? this.queryChipSince : this.queryChipUntil;
+    const today: Date = new Date();
+    this.getUIContext().showDatePickerDialog({
+      start: new Date('2006-03-21'),
+      end: today,
+      selected: current.length > 0 ? new Date(current) : today,
+      onDateAccept: (value: Date): void => {
+        if (which === 'since') { this.queryChipSince = this.isoDay(value); }
+        else { this.queryChipUntil = this.isoDay(value); }
+        this.resubmitQueryChips();
+      }
+    });
+  }
+
+  private resubmitQueryChips(): void {
+    // While the filter editor is open the chips are edits, not a new request:
+    // the submit row (or the keyboard) sends them, so picking two dates does not
+    // fire two background searches.
+    const stack: string[] = this.navPathStack.getAllPathName();
+    if (stack.length > 0 && stack[stack.length - 1] === 'SearchHistoryPage') { return; }
+    const query: string = this.queryWithChips(this.searchKeyword(this.activeExploreQuery));
+    if (query.length === 0) { return; }
+    this.submitSearch(query, this.activeSearchQuerySource);
+  }
+
   // X's search box understands operators, so the sheet's choices are folded
   // into the query the request carries while the field keeps showing what the
   // reader typed. Applied filters are read here, not the sheet's edits.
@@ -5223,6 +5586,8 @@ struct Index {
   private onSearchInputChanged(value: string): void {
     this.searchEntryText = value;
     this.cancelSearchSuggestions();
+    // The filter editor shows no suggestions, so there is nothing to fetch.
+    if (this.searchEntryFromResults) { return; }
     const query: string = value.trim();
     if (query.length === 0 || !this.xPrivate.isSignedIn()) { return; }
     this.searchSuggestionLoading = true;
@@ -5270,8 +5635,11 @@ struct Index {
   }
 
   private selectSearchEntryTerm(term: string, fromHistory: boolean): void {
-    const query: string = term.trim();
-    if (query.length === 0) { return; }
+    const raw: string = term.trim();
+    // Submitting from the filter editor keeps the chips, so a picked day is not
+    // dropped when the keyword is sent; a chip-only search is allowed too.
+    const query: string = !fromHistory && this.hasQueryChips() ? this.queryWithChips(raw) : raw;
+    if (query.trim().length === 0) { return; }
     this.submitSearch(query, fromHistory ? 'recent_search_click' : 'typed_query');
     this.showSearchResultsPage();
   }
@@ -5667,6 +6035,90 @@ struct Index {
 
   private openSideDrawer(): void {
     this.showSideDrawer = true;
+    this.persistSideDrawerOpen(true);
+  }
+
+  // Only explicit open/close gestures reach the store; programmatic closes
+  // that merely accompany navigation are not a preference.
+  private persistSideDrawerOpen(open: boolean): void {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      sidebarSettingsStore.saveDrawerOpen(context, open);
+    } catch (error) {
+    }
+  }
+
+  // --- Reading positions ---------------------------------------------------
+  // Positions are *recorded* on the profile screen (three-dot menu), where the
+  // feed is actually on screen. The drawer only lists them, so opening it can
+  // never disturb the page the reader is on.
+
+  // Must match the profile screen's resolution order exactly, otherwise rows
+  // written there land under a different account key and this list looks empty.
+  private feedBookmarkAccountId(): string {
+    const viewer: string = this.xPrivate.viewerId().length > 0 ? this.xPrivate.viewerId() : authStore.getUserId();
+    return viewer.length > 0 ? viewer : 'local';
+  }
+
+  private loadFeedBookmarks(): void {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      this.feedBookmarks = feedBookmarkStore.load(context, this.feedBookmarkAccountId());
+    } catch (error) {
+      this.feedBookmarks = [];
+    }
+  }
+
+  private openFeedBookmarks(): void {
+    this.showSideDrawer = false;
+    this.loadFeedBookmarks();
+    this.showFeedBookmarks = true;
+    // The private session may still be resolving the viewer id on a cold start;
+    // a second read shortly after settles the account key.
+    if (this.feedBookmarks.length === 0) {
+      setTimeout((): void => {
+        if (this.showFeedBookmarks && this.feedBookmarks.length === 0) {
+          this.loadFeedBookmarks();
+        }
+      }, 260);
+    }
+  }
+
+  private removeFeedBookmark(id: string): void {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      this.feedBookmarks = feedBookmarkStore.remove(context, this.feedBookmarkAccountId(), id);
+    } catch (error) {
+    }
+  }
+
+  private bookmarkStamp(at: number): string {
+    const date: Date = new Date(at);
+    const month: string = (date.getMonth() + 1).toString().padStart(2, '0');
+    const day: string = date.getDate().toString().padStart(2, '0');
+    const hour: string = date.getHours().toString().padStart(2, '0');
+    const minute: string = date.getMinutes().toString().padStart(2, '0');
+    return month + '-' + day + ' ' + hour + ':' + minute;
+  }
+
+  private resumeFeedBookmark(item: FeedBookmark): void {
+    this.showFeedBookmarks = false;
+    const resume: ProfileResumeParam = {
+      tweet: item.tweet,
+      tail: item.tail ?? [],
+      cursor: item.cursor ?? '',
+      tab: item.tab,
+      postsFilter: item.postsFilter,
+      mediaFilter: item.mediaFilter,
+      label: item.label
+    };
+    // Older records may predate the stored author; fall back to what the label
+    // knows so the destination can still resolve the profile by handle.
+    const stored: TweetAuthor | null = item.author;
+    const author: TweetAuthor = stored !== null && stored !== undefined ? stored :
+      { id: '', name: item.label, username: item.label.replace('@', ''), avatarColor: '', verified: false };
+    const param: UserDetailRouteParam = { author: author, posts: [item.tweet], resume: resume };
+    this.navPathStack.pushPath({ name: 'UserDetail', param: param });
   }
 
   private openOwnUserList(mode: string): void {
@@ -6333,6 +6785,10 @@ struct Index {
     }
     if (feature === 'bookmarks') {
       this.openRootContent({ name: 'Bookmarks' });
+      return;
+    }
+    if (feature === 'feedmarks') {
+      this.openFeedBookmarks();
       return;
     }
     if (feature === 'lists') {
@@ -7038,7 +7494,9 @@ struct Index {
       }
     }
     this.beginHomeViewportChange();
-    this.showSideDrawer = !this.isDesktopLayout() && this.isLargeScreen();
+    // Rotation and breakpoint changes restore the remembered choice instead of
+    // forcing the rail back open behind the reader's back.
+    this.showSideDrawer = !this.isDesktopLayout() && this.isLargeScreen() && this.sidebarDrawerOpenPref;
     this.updateNavigationMode();
     this.syncAllWaterFlowSections();
   }
@@ -7730,6 +8188,7 @@ struct Index {
           .zIndex(20)
           .onClick((): void => {
             this.showSideDrawer = false;
+            this.persistSideDrawerOpen(false);
           })
       }
 
@@ -7754,6 +8213,14 @@ struct Index {
               this.navPathStack.pushPath({ name: 'UserDetail', param: spaceUserParam(person) });
             }
           }
+        }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.compactWindow))
+      Column().width(0).height(0)
+        .bindSheet($$this.showFeedBookmarks, this.FeedBookmarksSheet(), sheetMaterialOptions({
+          height: SheetSize.MEDIUM,
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+          preferType: this.isLargeScreen() ? SheetType.CENTER : SheetType.BOTTOM,
+          showClose: false, dragBar: true, backgroundColor: this.themedPageSurface(),
+          onDisappear: (): void => { this.showFeedBookmarks = false; }
         }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.compactWindow))
       Column()
         .width(0)
@@ -7828,6 +8295,8 @@ struct Index {
         }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.compactWindow))
 
       this.RootInputBindings()
+
+      this.RotateHint()
 
       // Position the page's direct child, just like NewPostsCapsule. Positioning
       // inside a custom component leaves its outer common wrapper centered.
@@ -7911,6 +8380,68 @@ struct Index {
   }
 
   @Builder
+  private FeedBookmarksSheet(): void {
+    Column() {
+      // Title sits below the drag bar and the sheet's rounded corner.
+      Column({ space: 6 }) {
+        Text($r('app.string.feed_bookmark_sheet_title')).fontFamily(this.appFontFamily).fontSize(20)
+          .fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).width('100%')
+        Text($r('app.string.feed_bookmark_all_hint')).fontFamily(this.appFontFamily).fontSize(13)
+          .fontColor($r('app.color.text_secondary')).width('100%')
+      }
+      .width('100%').alignItems(HorizontalAlign.Start).padding({ bottom: 12 })
+
+      if (this.feedBookmarks.length === 0) {
+        Column({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.bookmark')).fontSize(30).fontColor([$r('app.color.text_secondary')])
+          Text($r('app.string.feed_bookmark_empty_all')).fontFamily(this.appFontFamily).fontSize(14)
+            .fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center).padding({ left: 12, right: 12 })
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding({ bottom: 24 })
+      } else {
+        List({ space: 0 }) {
+          ForEach(this.feedBookmarks, (item: FeedBookmark): void => {
+            ListItem() {
+              this.FeedBookmarkRow(item)
+            }
+          }, (item: FeedBookmark): string =>
+            item.accountId + ':' + item.profileId + ':' + item.id + ':' + (item.auto ? 'a' : 'm'))
+        }
+        .width('100%').layoutWeight(1).scrollBar(BarState.Off)
+      }
+    }
+    .width('100%').height('100%').alignItems(HorizontalAlign.Start)
+    .padding({ left: 20, right: 20, top: 34, bottom: this.navigationIndicatorHeight + 16 })
+  }
+
+  @Builder
+  private FeedBookmarkRow(item: FeedBookmark): void {
+    Row({ space: 12 }) {
+      SymbolGlyph(item.auto ? $r('sys.symbol.clock') :
+        $r('sys.symbol.bookmark_fill')).fontSize(18).fontColor([$r('app.color.text_secondary')])
+      Column({ space: 4 }) {
+        Row({ space: 8 }) {
+          Text(item.label).fontFamily(this.appFontFamily).fontSize(15).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).maxLines(1)
+          Text(this.bookmarkStamp(item.savedAt)).fontFamily(this.appFontFamily).fontSize(12)
+            .fontColor($r('app.color.text_secondary')).maxLines(1)
+        }.width('100%')
+        Text(item.snippet.length > 0 ? item.snippet : item.label).fontFamily(this.appFontFamily).fontSize(13)
+          .fontColor($r('app.color.text_secondary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([$r('app.color.text_secondary')])
+      }
+      .width(32).height(32).backgroundColor(Color.Transparent)
+      .accessibilityText($r('app.string.feed_bookmark_delete'))
+      .onClick((): void => this.removeFeedBookmark(item.id))
+    }
+    .width('100%').padding({ top: 14, bottom: 14 })
+    .border({ width: { bottom: 0.5 }, color: $r('app.color.text_secondary') })
+    .onClick((): void => this.resumeFeedBookmark(item))
+  }
+
+  @Builder
   private SideBarPanelBuilder(materialType: number): void {
     HdsNavigation(this.sidebarNavPathStack) {
       XSideDrawer({
@@ -7919,7 +8450,10 @@ struct Index {
         profile: this.profile,
         fallbackName: this.handleText.length > 1 ? this.handleText.substring(1) : 'Harmony Twitter',
         fallbackHandle: this.handleText.length > 0 ? this.handleText : '@harmonyx',
-        onClose: (): void => { this.showSideDrawer = false; },
+        onClose: (): void => {
+          this.showSideDrawer = false;
+          this.persistSideDrawerOpen(false);
+        },
         onProfile: (): void => {
           this.openOwnProfile();
         },
@@ -7948,7 +8482,10 @@ struct Index {
       .bindToScrollable([this.sidebarScroller])
       .titleBar({ avoidLayoutSafeArea: true, style: this.sidebarTitleBarStyle(), content: {
         subIcon: { content: { icon: $r('sys.symbol.close_sidebar'),
-          action: (): void => { this.showSideDrawer = false; } } },
+          action: (): void => {
+            this.showSideDrawer = false;
+            this.persistSideDrawerOpen(false);
+          } } },
         stackBuilder: this.sidebarSearchCapsuleBuilder
       } }).backgroundColor(Color.Transparent).id('account-sidebar-navigation')
   }
@@ -10080,6 +10617,112 @@ struct Index {
     })
   }
 
+  private queryChipValue(which: string): string {
+    if (which === 'from') { return this.queryChipFrom; }
+    return which === 'since' ? this.queryChipSince : this.queryChipUntil;
+  }
+
+  // Built from live state, not a by-value parameter: a captured value would
+  // keep the placeholder even after a new day is picked.
+  private queryChipText(label: string, which: string): string {
+    const value: string = this.queryChipValue(which);
+    return value.length > 0 ? label + ' ' + value : label;
+  }
+
+  @Builder
+  private QueryDateChip(label: string, which: string): void {
+    Row({ space: 6 }) {
+      Text(this.queryChipText(label, which))
+        .fontFamily(this.appFontFamily).fontSize(13).fontColor(this.accentColor)
+        .onClick((): void => {
+          if (which === 'since' || which === 'until') { this.pickQueryDate(which); }
+        })
+      if (this.queryChipValue(which).length > 0) {
+        SymbolGlyph($r('sys.symbol.xmark')).fontSize(12)
+          .fontColor([pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent)])
+          .onClick((): void => this.removeQueryChip(which))
+      }
+    }
+    .height(30).padding({ left: 10, right: 10 })
+    .backgroundColor(this.themedFieldSurface()).borderRadius(15)
+  }
+
+  @Builder
+  private QueryChipsRow(): void {
+    if (this.hasQueryChips()) {
+      Row({ space: 8 }) {
+        if (this.queryChipFrom.length > 0) {
+          this.QueryDateChip('@', 'from')
+        }
+        if (this.queryChipSince.length > 0) {
+          this.QueryDateChip(this.text($r('app.string.query_chip_since')), 'since')
+        }
+        if (this.queryChipUntil.length > 0) {
+          this.QueryDateChip(this.text($r('app.string.query_chip_until')), 'until')
+        }
+      }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
+    }
+  }
+
+  @Builder
+  private QueryChipsEditorRow(): void {
+    // Always present in the input page, so a date filter can be added or
+    // adjusted without searching first.
+    Row({ space: 8 }) {
+      Text($r('app.string.search_filter_date')).fontFamily(this.appFontFamily)
+        .fontSize(13).fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+      if (this.queryChipFrom.length > 0) {
+        this.QueryDateChip('@', 'from')
+      }
+      this.QueryDateChip(this.text($r('app.string.query_chip_since')), 'since')
+      this.QueryDateChip(this.text($r('app.string.query_chip_until')), 'until')
+    }.width('100%').padding({ left: 16, right: 16, top: 8, bottom: 4 })
+  }
+
+  // The panel the reader saw the first time round: a translucent plate holding
+  // the account and date conditions. It lives inside the list so it starts
+  // below the title bar instead of under the status bar.
+  @Builder
+  private SearchFilterPanel(): void {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        Text($r('app.string.search_filter_title')).fontFamily(this.appFontFamily)
+          .fontSize($r('sys.float.Title_S')).fontWeight(FontWeight.Bold)
+          .fontColor(pageTextColor($r('app.color.text_primary'), this.pageBackgroundValue, Color.Transparent))
+          .layoutWeight(1)
+        if (this.hasQueryChips()) {
+          Text($r('app.string.search_filter_reset')).fontFamily(this.appFontFamily).fontSize(13)
+            .fontColor(this.accentColor)
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .onClick((): void => this.clearQueryChips())
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+      Text($r('app.string.search_filter_date')).fontFamily(this.appFontFamily).fontSize(12)
+        .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+        .width('100%')
+      Row({ space: 8 }) {
+        if (this.queryChipFrom.length > 0) {
+          this.QueryDateChip('@', 'from')
+        }
+        this.QueryDateChip(this.text($r('app.string.query_chip_since')), 'since')
+        this.QueryDateChip(this.text($r('app.string.query_chip_until')), 'until')
+      }.width('100%')
+    }
+    .width('100%')
+    .padding({ left: 16, right: 16, top: 14, bottom: 16 })
+    .borderRadius(22)
+    .backgroundColor(Color.Transparent)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+    .border({ width: 1, color: $r('app.color.divider') })
+    .clip(true)
+  }
+
+  private clearQueryChips(): void {
+    this.queryChipFrom = '';
+    this.queryChipSince = '';
+    this.queryChipUntil = '';
+  }
+
   @Builder
   private SearchHeader(showFilter: boolean, autoFocus: boolean): void {
     Row({ space: 8 }) {
@@ -10236,8 +10879,32 @@ struct Index {
   }
 
   @Builder
+  private SearchEntrySubmitRow(): void {
+    ListItem() {
+      Row({ space: 12 }) {
+        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(22).fontColor([this.accentColor])
+        Text(this.searchEntryText.trim().length > 0 ?
+          this.text($r('app.string.search_action')) + ' “' + this.searchEntryText.trim() + '”' :
+          this.text($r('app.string.search_action')))
+          .fontFamily(this.appFontFamily).fontSize($r('sys.float.Body_L')).fontColor(this.accentColor)
+          .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.width('100%').padding({ top: 16, bottom: 16 })
+        .onClick((): void => this.selectSearchEntryTerm(this.searchEntryText, false))
+    }
+  }
+
+  @Builder
   private SearchEntryList(): void {
     List({ scroller: this.searchHistoryScroller }) {
+      if (this.searchEntryFromResults) {
+        // Editing a running search is a filter task: no history, trends, or
+        // people suggestions, just the panel of applied conditions and the
+        // submit row. The panel rides inside the list so it starts below the
+        // title bar rather than under the status bar.
+        ListItem() { this.SearchFilterPanel() }
+        this.SearchEntrySubmitRow()
+      } else {
+      ListItem() { this.QueryChipsEditorRow() }
       if (this.searchEntryText.trim().length === 0) {
         ListItem() {
           Row() {
@@ -10296,15 +10963,8 @@ struct Index {
               .padding({ top: 12, bottom: 12 })
           }
         }
-        ListItem() {
-          Row({ space: 12 }) {
-            SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(22).fontColor([this.accentColor])
-            Text(this.text($r('app.string.search_action')) + ' “' + this.searchEntryText.trim() + '”')
-              .fontFamily(this.appFontFamily).fontSize($r('sys.float.Body_L')).fontColor(this.accentColor)
-              .layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          }.width('100%').padding({ top: 16, bottom: 16 })
-            .onClick((): void => this.selectSearchEntryTerm(this.searchEntryText, false))
-        }
+        this.SearchEntrySubmitRow()
+      }
       }
     }.width('100%').height('100%').padding({ left: 16, right: 16 })
       .onScrollStop((): void => scrollStopped(this.searchHistoryScroller))
@@ -10417,9 +11077,12 @@ struct Index {
   @Builder
   private SearchResultsHeader(index: number): void {
     Column() {
+    // The spacer comes first: anything above it would sit under the status bar
+    // and the pager tabs, where it cannot be tapped.
     if (!this.isDesktopLayout()) {
       Column().width('100%').height(this.statusBarHeight + 104)
     }
+    this.QueryChipsRow()
     if (this.searchPageLoading(index) && this.searchResultKeys(index).length === 0) {
       ForEach(this.frameIndexes(4), (skeleton: number) => { this.SearchResultSkeletonRow(skeleton) },
         (skeleton: number): string => 'search-skeleton-' + skeleton.toString())
@@ -10870,6 +11533,7 @@ struct Index {
     const requestId: number = this.searchRequestId;
     this.searchText = query;
     this.activeExploreQuery = query;
+    this.syncQueryChips(query);
     this.activeSearchQuerySource = querySource;
     this.exploreNextToken = '';
     this.hasMoreExplore = false;

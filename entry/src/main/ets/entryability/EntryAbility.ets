@@ -1,4 +1,5 @@
-import { sidebarSettingsStore, SidebarSettings, STORAGE_KEY_SIDEBAR_ORDER, STORAGE_KEY_SIDEBAR_HIDDEN, STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE } from '../services/SidebarSettingsStore';
+import { sidebarSettingsStore, SidebarSettings, STORAGE_KEY_SIDEBAR_ORDER, STORAGE_KEY_SIDEBAR_HIDDEN, STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE,
+  STORAGE_KEY_SIDEBAR_DRAWER_OPEN } from '../services/SidebarSettingsStore';
 import { STORAGE_KEY_VIDEO_DOWNLOAD_BUTTON } from '../services/MediaSettingsStore';
 import { tabOrderSettingsStore, STORAGE_KEY_BOTTOM_TAB_ORDER, STORAGE_KEY_HOME_TAB_ORDER } from '../services/TabOrderSettingsStore';
 import { postDisplaySettingsStore, STORAGE_KEY_POST_ACTIONS_MASK, STORAGE_KEY_POST_ACTION_COUNTS, STORAGE_KEY_POST_COUNT_FORMAT } from '../services/PostDisplaySettingsStore';
@@ -352,6 +353,7 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate<string>(STORAGE_KEY_SIDEBAR_ORDER, sidebarSettings.order);
     AppStorage.setOrCreate<string>(STORAGE_KEY_SIDEBAR_HIDDEN, sidebarSettings.hidden);
     AppStorage.setOrCreate<boolean>(STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE, sidebarSettings.searchCapsule);
+    AppStorage.setOrCreate<boolean>(STORAGE_KEY_SIDEBAR_DRAWER_OPEN, sidebarSettings.drawerOpen);
     AppStorage.setOrCreate<boolean>(STORAGE_KEY_BOTTOM_BAR_VISIBLE, bottomBarSettingsStore.loadVisible(this.context));
     const bottomBarPages: number = bottomBarSettingsStore.load(this.context);
     AppStorage.setOrCreate<number>(STORAGE_KEY_BOTTOM_BAR_PAGES, bottomBarPages);

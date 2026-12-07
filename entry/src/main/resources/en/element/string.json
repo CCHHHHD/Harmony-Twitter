@@ -2350,7 +2350,7 @@
     },
     {
       "name": "settings_filter_keywords_desc",
-      "value": "One keyword per line. Matching post or quoted-post text is hidden."
+      "value": "One keyword per line. Matching posts are blurred as a whole; tap one to read it."
     },
     {
       "name": "settings_filter_keywords_placeholder",
@@ -13167,6 +13167,130 @@
     {
       "name": "compose_publish_background",
       "value": "Publishing in the background, you can leave now"
+    },
+    {
+      "name": "profile_media_all",
+      "value": "All"
+    },
+    {
+      "name": "profile_original_tab",
+      "value": "Posts only"
+    },
+    {
+      "name": "profile_search_in_posts",
+      "value": "Search this account’s posts"
+    },
+    {
+      "name": "profile_search_hint",
+      "value": "Enter keywords, or narrow with since:2023-01-01 until:2023-12-31"
+    },
+    {
+      "name": "profile_search_go",
+      "value": "Search"
+    },
+    {
+      "name": "profile_rate_limited",
+      "value": "Too many requests. X has temporarily limited access for this account. Verify in the official X app, or wait for the limit to expire before retrying."
+    },
+    {
+      "name": "profile_rate_limit_verify",
+      "value": "Open X to verify"
+    },
+    {
+      "name": "post_keyword_shield_title",
+      "value": "Hidden by a muted keyword"
+    },
+    {
+      "name": "post_keyword_shield_hint",
+      "value": "Matched:"
+    },
+    {
+      "name": "post_keyword_shield_reveal",
+      "value": "Tap to show"
+    },
+    {
+      "name": "rotate_screen",
+      "value": "Rotate screen"
+    },
+    {
+      "name": "query_chip_since",
+      "value": "Since"
+    },
+    {
+      "name": "query_chip_until",
+      "value": "Until"
+    },
+    {
+      "name": "profile_feed_cap_hint",
+      "value": "Many posts loaded; auto paging is paused to avoid lag. Search for older posts, or load more manually"
+    },
+    {
+      "name": "profile_load_more_manual",
+      "value": "Load more anyway"
+    },
+    {
+      "name": "profile_search_keyword_hint",
+      "value": "Enter keywords (optional — search by date alone)"
+    },
+    {
+      "name": "profile_search_date_hint",
+      "value": "Dates optional: tap the buttons below, tap × to clear"
+    },
+    {
+      "name": "side_feed_bookmarks",
+      "value": "Feed bookmarks"
+    },
+    {
+      "name": "feed_bookmark_sheet_title",
+      "value": "Feed bookmarks"
+    },
+    {
+      "name": "feed_bookmark_hint",
+      "value": "Tap a bookmark to jump to that post and keep scrolling forward; the rows above it are not reloaded. Your last position is saved automatically, even if the app is killed."
+    },
+    {
+      "name": "feed_bookmark_save_current",
+      "value": "Remember this position"
+    },
+    {
+      "name": "feed_bookmark_saved",
+      "value": "Position saved"
+    },
+    {
+      "name": "feed_bookmark_no_position",
+      "value": "No post under the current position yet"
+    },
+    {
+      "name": "feed_bookmark_resume",
+      "value": "Reading from bookmark"
+    },
+    {
+      "name": "feed_bookmark_back_latest",
+      "value": "Back to latest"
+    },
+    {
+      "name": "feed_bookmark_empty",
+      "value": "No bookmarks yet. Scroll to where you stop reading and tap “Remember this position”."
+    },
+    {
+      "name": "feed_bookmark_delete",
+      "value": "Delete bookmark"
+    },
+    {
+      "name": "feed_bookmark_menu",
+      "value": "Feed bookmarks"
+    },
+    {
+      "name": "feed_bookmark_last_left",
+      "value": "Last position"
+    },
+    {
+      "name": "feed_bookmark_all_hint",
+      "value": "Tap a bookmark to reopen that profile at the saved post and keep scrolling forward. Positions are recorded from a profile’s “…” menu."
+    },
+    {
+      "name": "feed_bookmark_empty_all",
+      "value": "No reading positions yet. Open a profile, tap “…”, then “Remember this position”."
     }
   ]
 }

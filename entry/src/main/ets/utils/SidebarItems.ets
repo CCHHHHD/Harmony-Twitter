@@ -7,7 +7,7 @@ import { orderedTabIds } from './TabOrder';
 export const DEFAULT_SIDEBAR_HIDDEN: string = 'home,explore,messages';
 
 export const SIDEBAR_ITEM_IDS: string[] = ['home', 'explore', 'messages', 'profile',
-  'notifications', 'follow', 'premium', 'communities', 'bookmarks', 'history', 'lists', 'spaces',
+  'notifications', 'follow', 'premium', 'communities', 'bookmarks', 'feedmarks', 'history', 'lists', 'spaces',
   'grok', 'groups', 'studio', 'help'];
 
 export function sidebarOrderedIds(order: string): string[] {
@@ -39,6 +39,7 @@ export function sidebarItemLabel(id: string): Resource {
   if (id === 'premium') { return $r('app.string.side_premium'); }
   if (id === 'communities') { return $r('app.string.side_communities'); }
   if (id === 'bookmarks') { return $r('app.string.side_bookmarks'); }
+  if (id === 'feedmarks') { return $r('app.string.side_feed_bookmarks'); }
   if (id === 'history') { return $r('app.string.browsing_history_title'); }
   if (id === 'lists') { return $r('app.string.side_lists'); }
   if (id === 'spaces') { return $r('app.string.side_spaces'); }
@@ -58,6 +59,7 @@ export function sidebarItemIcon(id: string): Resource {
   if (id === 'premium') { return $r('sys.symbol.star_rosette'); }
   if (id === 'communities') { return $r('sys.symbol.person_2'); }
   if (id === 'bookmarks') { return $r('sys.symbol.bookmark'); }
+  if (id === 'feedmarks') { return $r('sys.symbol.bookmark_fill'); }
   if (id === 'history') { return $r('sys.symbol.clock'); }
   if (id === 'lists') { return $r('sys.symbol.list_bullet'); }
   if (id === 'spaces') { return $r('sys.symbol.waveform'); }

@@ -2350,7 +2350,7 @@
     },
     {
       "name": "settings_filter_keywords_desc",
-      "value": "每行一個關鍵詞，命中正文或引用正文時隱藏。"
+      "value": "每行一個關鍵詞。命中的貼文會整條模糊顯示，點擊即可查看。"
     },
     {
       "name": "settings_filter_keywords_placeholder",
@@ -13167,6 +13167,130 @@
     {
       "name": "compose_publish_background",
       "value": "正在背景發布，可以放心離開"
+    },
+    {
+      "name": "profile_media_all",
+      "value": "全部"
+    },
+    {
+      "name": "profile_original_tab",
+      "value": "主題帖"
+    },
+    {
+      "name": "profile_search_in_posts",
+      "value": "在此帳號的貼文中搜尋"
+    },
+    {
+      "name": "profile_search_hint",
+      "value": "輸入關鍵字，也可用 since:2023-01-01 until:2023-12-31 縮小範圍"
+    },
+    {
+      "name": "profile_search_go",
+      "value": "搜尋"
+    },
+    {
+      "name": "profile_rate_limited",
+      "value": "載入過於頻繁，X 已暫時限制此帳號的存取。請開啟 X 官方 App 完成人機驗證，或等待限制自動解除後重試。"
+    },
+    {
+      "name": "profile_rate_limit_verify",
+      "value": "開啟 X 驗證頁面"
+    },
+    {
+      "name": "post_keyword_shield_title",
+      "value": "已按封鎖詞隱藏"
+    },
+    {
+      "name": "post_keyword_shield_hint",
+      "value": "命中："
+    },
+    {
+      "name": "post_keyword_shield_reveal",
+      "value": "點擊顯示內容"
+    },
+    {
+      "name": "rotate_screen",
+      "value": "旋轉螢幕"
+    },
+    {
+      "name": "query_chip_since",
+      "value": "起始"
+    },
+    {
+      "name": "query_chip_until",
+      "value": "截止"
+    },
+    {
+      "name": "profile_feed_cap_hint",
+      "value": "已載入較多貼文，為避免卡頓已停止自動翻頁。找舊貼請用搜尋，或手動繼續載入"
+    },
+    {
+      "name": "profile_load_more_manual",
+      "value": "仍要繼續載入"
+    },
+    {
+      "name": "profile_search_keyword_hint",
+      "value": "輸入關鍵字（可留空，只按日期找）"
+    },
+    {
+      "name": "profile_search_date_hint",
+      "value": "日期可選：點下方按鈕選擇起訖日期，點 × 清除"
+    },
+    {
+      "name": "side_feed_bookmarks",
+      "value": "動態書籤"
+    },
+    {
+      "name": "feed_bookmark_sheet_title",
+      "value": "動態書籤"
+    },
+    {
+      "name": "feed_bookmark_hint",
+      "value": "點書籤直接跳到那則貼文繼續往後滑，它前面的內容不會重新載入。離開頁面或閃退前會自動記住最後的位置。"
+    },
+    {
+      "name": "feed_bookmark_save_current",
+      "value": "記住目前位置"
+    },
+    {
+      "name": "feed_bookmark_saved",
+      "value": "已記住目前位置"
+    },
+    {
+      "name": "feed_bookmark_no_position",
+      "value": "目前位置還沒有可記住的貼文"
+    },
+    {
+      "name": "feed_bookmark_resume",
+      "value": "書籤續讀"
+    },
+    {
+      "name": "feed_bookmark_back_latest",
+      "value": "回到最新"
+    },
+    {
+      "name": "feed_bookmark_empty",
+      "value": "還沒有書籤。滑到不想繼續的位置，點「記住目前位置」即可。"
+    },
+    {
+      "name": "feed_bookmark_delete",
+      "value": "刪除書籤"
+    },
+    {
+      "name": "feed_bookmark_menu",
+      "value": "動態書籤"
+    },
+    {
+      "name": "feed_bookmark_last_left",
+      "value": "上次離開的位置"
+    },
+    {
+      "name": "feed_bookmark_all_hint",
+      "value": "點書籤會打開那個人的主頁並停在那則貼文，繼續往下看，前面的內容不會重新載入。位置在個人主頁右上角「…」裡記錄。"
+    },
+    {
+      "name": "feed_bookmark_empty_all",
+      "value": "還沒有閱讀位置。打開某個人的主頁，點右上角「…」→「記住目前位置」。"
     }
   ]
 }

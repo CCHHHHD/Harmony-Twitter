@@ -55,12 +55,14 @@ import { postModerationStore } from '../services/PostModerationStore';
 import { XTimelineParser } from '../services/XTimelineParser';
 import { ProfileTweetPage } from '../services/ProfileTweetPage';
 import { ProfileAccountData, ProfileActivityPage } from '../services/ProfileAccountData';
+import { feedBookmarkStore, FeedBookmark, BOOKMARK_SCOPE_PROFILE } from '../services/FeedBookmarkStore';
 import { XListParser } from '../services/XListParser';
 import { SpaceAwareAvatar } from '../components/SpaceAwareAvatar';
 import { ProxyMediaImage } from '../components/ProxyMediaImage';
 import { MentionSegment, splitPostText } from '../utils/MentionText';
 import { EmojiSpans } from '../components/EmojiSpans';
 import { openExternalLink, requestSearch } from '../utils/PostEntities';
+import { PageSearchField } from '../components/PageSearchField';
 import { shareProfile } from '../utils/SharePost';
 import { PhotoViewerPhoto, requestPhotoViewer } from '../utils/PhotoViewerRequest';
 import { captureMediaViewerSource, createMediaSourcePrefix, MediaViewerSource } from '../utils/MediaViewerMotion';
@@ -102,11 +104,32 @@ const TAG = 'HarmonyX-Follow';
 const PROFILE_TAB_BAR_HEIGHT: number = 52;
 const PROFILE_TAB_TRANSITION_DURATION: number = 280;
 const PROFILE_COMPACT_ACTIONS_WIDTH: number = 144;
+// Keep the in-memory feed bounded. Beyond this many posts the reader is
+// directed to search instead of paging forever (which caused OOM crashes and
+// rate-limit responses).
+const PROFILE_FEED_SOFT_CAP: number = 400;
+const PROFILE_FEED_TRIM_TO: number = 320;
+// Minimum gap between automatic page loads; prevents burst paging that X reads
+// as scraping.
+const PROFILE_AUTO_LOAD_MIN_INTERVAL_MS: number = 1500;
+
+// A bookmarked position replays the saved rows instead of the first page, so
+// the backlog above the stopping point is never requested again.
+export interface ProfileResumeParam {
+  tweet: Tweet;
+  tail: Tweet[];
+  cursor: string;
+  tab: number;
+  postsFilter: string;
+  mediaFilter: string;
+  label: string;
+}
 
 export interface UserDetailRouteParam {
   author: TweetAuthor;
   posts: Tweet[];
   profile?: UserProfile | null;
+  resume?: ProfileResumeParam | null;
 }
 
 @Builder
@@ -191,8 +214,12 @@ export struct UserDetail {
   @State private activityPages: ProfileActivityPage[] = [new ProfileActivityPage(),
     new ProfileActivityPage(), new ProfileActivityPage(), new ProfileActivityPage(), new ProfileActivityPage(),
     new ProfileActivityPage(), new ProfileActivityPage()];
-  @State private mediaFilter: string = 'video';
+  @State private mediaFilter: string = 'all';
   @State private postsFilter: string = 'posts';
+  @State private searchOpen: boolean = false;
+  @State private searchText: string = '';
+  @State private searchSince: string = '';
+  @State private searchUntil: string = '';
   @State private notificationOpen: boolean = false;
   @State private notificationMode: number = -1;
   @State private actionPending: boolean = false;
@@ -200,6 +227,18 @@ export struct UserDetail {
   @State private repostsEnabled: boolean = true;
   @State private listPickerOpen: boolean = false;
   @State private profileMenuOpen: boolean = false;
+  // Reading positions live on the profile screen: opening the home sidebar to
+  // save one would tear the feed down before it could be captured.
+  @State private readBookmarksOpen: boolean = false;
+  @State private readBookmarks: FeedBookmark[] = [];
+  private resumePending: boolean = false;
+  private resumeArmedAt: number = 0;
+  private resumeTargetTab: number = -1;
+  private resumeLabel: string = '';
+  private visibleFirstByTab: number[] = [-1, -1, -1, -1, -1, -1, -1];
+  private autoSnapshotTimer: number = -1;
+  private lastAutoAnchor: string = '';
+  private lastAutoWriteAt: number = 0;
   @State private listLoading: boolean = false;
   @State private ownedLists: ListRow[] = [];
   @State private memberListIds: string[] = [];
@@ -222,6 +261,9 @@ export struct UserDetail {
   private webClient: XWebClient = new XWebClient();
 
   aboutToAppear(): void {
+    // Publish the keyword list before the first card is built: cards created
+    // ahead of the store would otherwise render unfiltered.
+    contentFilterStore.load(getContext(this) as common.UIAbilityContext);
     setTimeout((): void => {
       this.loadRoute();
       const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -246,6 +288,57 @@ export struct UserDetail {
     if (param.profile !== undefined && param.profile !== null && param.profile.id === param.author.id) {
       this.profile = param.profile;
     }
+    if (param.resume !== undefined && param.resume !== null) {
+      this.applyResume(param.resume);
+    }
+  }
+
+  // Restores a saved position as the live page: the anchor goes first, the rows
+  // that followed it stay under it, and the first automatic reload is skipped
+  // so the restored rows are not replaced by page one.
+  private applyResume(resume: ProfileResumeParam): void {
+    const tab: number = resume.tab;
+    if (tab < 0 || tab >= this.activityPages.length) {
+      return;
+    }
+    const posts: Tweet[] = [resume.tweet];
+    const seen: Set<string> = new Set<string>();
+    seen.add(resume.tweet.id);
+    const tail: Tweet[] = resume.tail ?? [];
+    for (let i: number = 0; i < tail.length; i++) {
+      if (!seen.has(tail[i].id)) {
+        seen.add(tail[i].id);
+        posts.push(tail[i]);
+      }
+    }
+    this.postsFilter = resume.postsFilter;
+    this.mediaFilter = resume.mediaFilter;
+    // "高亮" reuses the first tab but reads a different page, so the rows must
+    // be restored into the page that the tab actually renders from.
+    const pageIndex: number = this.activitySource(tab);
+    const page: ProfileActivityPage = this.activityPages[pageIndex];
+    page.posts = posts;
+    page.cursor = resume.cursor;
+    page.loaded = true;
+    page.status = '';
+    page.autoStopped = false;
+    this.posts = posts;
+    this.resumePending = true;
+    this.resumeArmedAt = Date.now();
+    this.resumeTargetTab = pageIndex;
+    this.resumeLabel = resume.label;
+    const index: number = this.activityTabs().indexOf(tab);
+    if (index >= 0) {
+      this.selectedTab = tab;
+      this.activityIndex = index;
+      this.tabPosition = index;
+    }
+    this.visibleFirstByTab[tab] = 0;
+    this.notifyActivityChanged();
+    setTimeout((): void => {
+      this.activityScrollers[tab].scrollEdge(Edge.Top);
+      this.activitySwiper.changeIndex(index >= 0 ? index : 0);
+    }, 80);
   }
 
   private async loadLiveProfile(): Promise<void> {
@@ -589,6 +682,10 @@ export struct UserDetail {
     return tab === 0 && this.postsFilter === 'highlights' ? 5 : tab;
   }
 
+  private isOriginalPost(post: Tweet): boolean {
+    return post.isRepost !== true && post.isReply !== true;
+  }
+
   private choosePostsFilter(filter: string): void {
     if (this.postsFilter !== filter) {
       this.postsFilter = filter;
@@ -620,12 +717,15 @@ export struct UserDetail {
   }
 
   private tabPosts(tab: number): Tweet[] {
-    const source: Tweet[] = tab === 0 && this.postsFilter === 'posts' ? this.displayPosts() :
-      this.activityPages[this.activitySource(tab)].posts;
+    const source: Tweet[] = tab === 0 && (this.postsFilter === 'posts' || this.postsFilter === 'original') ?
+      this.displayPosts() : this.activityPages[this.activitySource(tab)].posts;
     const filtered: Tweet[] = this.filteredPosts(source, tab);
     const out: Tweet[] = [];
     for (let i: number = 0; i < filtered.length; i++) {
       const post: Tweet = filtered[i];
+      if (tab === 0 && this.postsFilter === 'original' && !this.isOriginalPost(post)) {
+        continue;
+      }
       if (tab === 2 && this.mediaFilter === 'video' && ProfileAccountData.video(post) === null) {
         continue;
       }
@@ -650,6 +750,10 @@ export struct UserDetail {
     return this.activityPages[this.activitySource(tab)].status;
   }
 
+  private currentTabRateLimited(tab: number): boolean {
+    return this.activityPages[this.activitySource(tab)].rateLimited;
+  }
+
   private retryTab(tab: number): void {
     const source: number = this.activitySource(tab);
     this.loadProfilePage(source, this.activityPages[source].posts.length === 0);
@@ -659,16 +763,43 @@ export struct UserDetail {
     this.activityPages = [...this.activityPages];
   }
 
-  private async loadProfilePage(tab: number, replace: boolean): Promise<void> {
+  // True when X refused the last page with a throttle signal, either as an
+  // HTTP 429 or hidden inside an HTTP 200 GraphQL error payload.
+  private isRateLimited(result: XPrivateResult | null): boolean {
+    if (result === null) { return false; }
+    const text: string = result.errorText.toLowerCase();
+    return result.status === 429 || result.isWriteLimit() ||
+      text.indexOf('rate limit') >= 0 || text.indexOf('daily limit') >= 0 ||
+      text.indexOf('to protect our users') >= 0 || text.indexOf('(344)') >= 0;
+  }
+
+  private async loadProfilePage(tab: number, replace: boolean, manual: boolean = true): Promise<void> {
     if (tab === 6 && !this.isSelfProfile) { return; }
+    // The restored rows are the page: skip the one automatic page-one reload
+    // that follows mount. A later explicit refresh goes through normally.
+    if (replace && this.resumePending && Date.now() - this.resumeArmedAt < 5000 &&
+      this.activitySource(tab) === this.resumeTargetTab) {
+      this.resumePending = false;
+      return;
+    }
     const userId: string = this.resolvedUserId();
     const state: ProfileActivityPage = this.activityPages[tab];
     if (userId.length === 0 || state.loading || (!replace && state.cursor.length === 0)) {
       return;
     }
+    // Automatic paging is throttled and stops once capped; an explicit tap in
+    // the footer always gets through so the reader stays in control.
+    if (!manual && state.autoStopped) { return; }
+    const now: number = Date.now();
+    if (!manual && state.lastLoadAt > 0 && now - state.lastLoadAt < PROFILE_AUTO_LOAD_MIN_INTERVAL_MS) {
+      return;
+    }
+    state.lastLoadAt = now;
     const cursor: string = replace ? '' : state.cursor;
     state.loading = true;
     state.status = '';
+    state.rateLimited = false;
+    if (replace) { state.autoStopped = false; }
     this.notifyActivityChanged();
     let page: TweetPage | null = null;
     let result: XPrivateResult | null = null;
@@ -715,25 +846,235 @@ export struct UserDetail {
     }
     state.loading = false;
     if (page === null) {
-      state.status = this.text($r('app.string.profile_load_failed')) +
-        (result !== null && result.status > 0 ? ' · HTTP ' + result.status : '');
+      const limited: boolean = this.isRateLimited(result);
+      state.rateLimited = limited;
+      // A throttle is not a network glitch: freeze auto paging so we do not
+      // keep hammering the endpoint, and tell the reader what happened.
+      if (limited) {
+        state.autoStopped = true;
+        state.status = this.text($r('app.string.profile_rate_limited'));
+      } else {
+        state.status = this.text($r('app.string.profile_load_failed')) +
+          (result !== null && result.status > 0 ? ' · HTTP ' + result.status : '');
+      }
     } else {
       state.posts = ProfileTweetPage.merge(tab, state.posts, page.tweets, replace);
       state.cursor = page.nextToken === cursor ? '' : page.nextToken;
       state.loaded = true;
+      // Trim the tail (oldest posts) once past the cap. Search remains the
+      // reliable way to reach very old posts; this only bounds memory.
+      if (state.posts.length > PROFILE_FEED_SOFT_CAP) {
+        state.posts = state.posts.slice(0, PROFILE_FEED_TRIM_TO);
+        state.autoStopped = true;
+      }
     }
     this.notifyActivityChanged();
   }
 
+  // ---- Reading positions (profile feed) -----------------------------------
+  //
+  // Saved from the three-dot menu and restored straight into the feed. Because
+  // resuming reuses the stored rows and cursor, the posts above the stopping
+  // point are never downloaded again. A throttled automatic snapshot keeps the
+  // last position even if the process is killed while scrolling.
+
+  private bookmarkAccountId(): string {
+    const viewer: string = xPrivateClient.viewerId().length > 0 ? xPrivateClient.viewerId() : authStore.getUserId();
+    return viewer.length > 0 ? viewer : 'local';
+  }
+  private profileIdentity(): string {
+    const id: string = this.resolvedUserId();
+    return id.length > 0 ? id : this.authorHandle();
+  }
+
+  private bookmarkAuthor(): TweetAuthor {
+    const author: TweetAuthor | null = this.author;
+    return {
+      id: this.resolvedUserId(),
+      name: this.authorName(),
+      username: this.authorHandle().replace('@', ''),
+      avatarColor: author === null ? '' : author.avatarColor,
+      avatarUrl: this.avatarUrl(),
+      verified: this.isVerified(),
+      verifiedType: this.profile?.verifiedType ?? (author === null ? undefined : author.verifiedType),
+      avatarShape: this.profile?.avatarShape ?? (author === null ? undefined : author.avatarShape)
+    };
+  }
+
+  private bookmarkSnippet(tweet: Tweet): string {
+    const text: string = (tweet.text ?? '').replace(/[\r\n\t ]+/g, ' ').trim();
+    return text.length > 90 ? text.substring(0, 90) + '…' : text;
+  }
+
+  private bookmarkStamp(at: number): string {
+    const date: Date = new Date(at);
+    const month: string = (date.getMonth() + 1).toString().padStart(2, '0');
+    const day: string = date.getDate().toString().padStart(2, '0');
+    const hour: string = date.getHours().toString().padStart(2, '0');
+    const minute: string = date.getMinutes().toString().padStart(2, '0');
+    return month + '-' + day + ' ' + hour + ':' + minute;
+  }
+
+  private loadReadBookmarks(): void {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      this.readBookmarks = feedBookmarkStore.loadForProfile(context, this.bookmarkAccountId(),
+        this.profileIdentity());
+    } catch (error) {
+      this.readBookmarks = [];
+    }
+  }
+
+  private openReadBookmarks(): void {
+    this.profileMenuOpen = false;
+    this.loadReadBookmarks();
+    this.readBookmarksOpen = true;
+  }
+
+  // Index of the first row the reader can see. The list reports visible indices
+  // after its header section, so this matches tabPosts() directly.
+  private profileReadIndex(tab: number): number {
+    const list: Tweet[] = this.tabPosts(tab);
+    const raw: number = this.visibleFirstByTab[tab];
+    if (raw < 0 || list.length === 0) {
+      return 0;
+    }
+    return Math.min(raw, list.length - 1);
+  }
+
+  private saveReadPosition(auto: boolean, silent: boolean): void {
+    const tab: number = this.selectedTab;
+    const list: Tweet[] = this.tabPosts(tab);
+    if (list.length === 0) {
+      if (!silent) {
+        promptAction.showToast({ message: this.text($r('app.string.feed_bookmark_no_position')), duration: 1800 });
+      }
+      return;
+    }
+    const index: number = this.profileReadIndex(tab);
+    const head: Tweet = list[index];
+    if (auto && head.id === this.lastAutoAnchor) {
+      return;
+    }
+    // A manual bookmark keeps a full screen's worth of rows; the automatic one
+    // only needs enough to resume, which keeps the rewrites cheap.
+    const limit: number = auto ? 12 : 80;
+    const tail: Tweet[] = [];
+    for (let i: number = index + 1; i < list.length && tail.length < limit; i++) {
+      tail.push(list[i]);
+    }
+    const bookmark: FeedBookmark = {
+      id: head.id,
+      accountId: this.bookmarkAccountId(),
+      scope: BOOKMARK_SCOPE_PROFILE,
+      profileId: this.profileIdentity(),
+      profileHandle: this.authorHandle(),
+      author: this.bookmarkAuthor(),
+      tab: tab,
+      postsFilter: this.postsFilter,
+      mediaFilter: this.mediaFilter,
+      tweet: head,
+      tail: tail,
+      cursor: this.tabMoreCursor(tab),
+      savedAt: Date.now(),
+      label: this.authorHandle(),
+      snippet: this.bookmarkSnippet(head),
+      auto: auto
+    };
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      feedBookmarkStore.add(context, bookmark);
+      this.lastAutoAnchor = head.id;
+      this.lastAutoWriteAt = Date.now();
+      if (!silent) {
+        this.loadReadBookmarks();
+        promptAction.showToast({ message: this.text($r('app.string.feed_bookmark_saved')), duration: 1800 });
+      }
+    } catch (error) {
+    }
+  }
+
+  // Only the position currently on screen is worth saving; waiting for the
+  // scroll to settle keeps the write off the gesture path. Snapshots are
+  // throttled hard: one every 20 s is enough to survive a kill without
+  // rewriting the file (and growing it) on every flick.
+  private scheduleAutoSnapshot(): void {
+    if (this.autoSnapshotTimer !== -1) {
+      clearTimeout(this.autoSnapshotTimer);
+    }
+    this.autoSnapshotTimer = setTimeout((): void => {
+      this.autoSnapshotTimer = -1;
+      if (!this.alive) {
+        return;
+      }
+      if (Date.now() - this.lastAutoWriteAt < 20000) {
+        return;
+      }
+      this.saveReadPosition(true, true);
+    }, 1200);
+  }
+
+  private onProfileVisible(tab: number, start: number): void {
+    if (tab < 0 || tab >= this.visibleFirstByTab.length) {
+      return;
+    }
+    this.visibleFirstByTab[tab] = start;
+    if (tab === this.selectedTab) {
+      this.scheduleAutoSnapshot();
+    }
+  }
+
+  private removeReadBookmark(item: FeedBookmark): void {
+    try {
+      const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+      feedBookmarkStore.remove(context, this.bookmarkAccountId(), item.id);
+      this.loadReadBookmarks();
+    } catch (error) {
+    }
+  }
+
+  private resumeReadBookmark(item: FeedBookmark): void {
+    this.readBookmarksOpen = false;
+    const resume: ProfileResumeParam = {
+      tweet: item.tweet,
+      tail: item.tail ?? [],
+      cursor: item.cursor ?? '',
+      tab: item.tab,
+      postsFilter: item.postsFilter,
+      mediaFilter: item.mediaFilter,
+      label: item.label
+    };
+    if (this.profileIdentity() === item.profileId) {
+      this.applyResume(resume);
+    } else {
+      const param: UserDetailRouteParam = {
+        author: item.author,
+        posts: [item.tweet],
+        resume: resume
+      };
+      this.pageStack.pushPath({ name: 'UserDetail', param: param });
+    }
+    promptAction.showToast({
+      message: this.text($r('app.string.feed_bookmark_resume')) + ' ' + item.label,
+      duration: 1800
+    });
+    this.lastAutoAnchor = item.tweet.id;
+  }
+
   private profileMenuItems(): MenuElement[] {
     if (this.isSelfProfile) {
-      return [{ value: this.text($r('app.string.profile_about_title')), action: (): void => { this.openAbout(); } }];
+      return [
+        { value: this.text($r('app.string.feed_bookmark_menu')), action: (): void => { this.openReadBookmarks(); } },
+        { value: this.text($r('app.string.profile_about_title')), action: (): void => { this.openAbout(); } }
+      ];
     }
     return [
       { value: this.text($r('app.string.profile_grok')) + ' ' + this.authorHandle(),
         action: (): void => this.openWeb('https://x.com/i/grok', this.text($r('app.string.profile_grok'))) },
       { value: this.text($r('app.string.profile_search')),
-        action: (): void => requestSearch('from:' + this.authorHandle().substring(1)) },
+        action: (): void => { this.searchOpen = true; } },
+      { value: this.text($r('app.string.feed_bookmark_menu')),
+        action: (): void => { this.openReadBookmarks(); } },
       { value: this.text(this.repostsEnabled ? $r('app.string.profile_reposts_off') :
         $r('app.string.profile_reposts_on')), action: (): void => { this.toggleReposts(); } },
       { value: this.text($r('app.string.profile_list_manage')), action: (): void => { this.openListPicker(); } },
@@ -1096,6 +1437,13 @@ export struct UserDetail {
   }
 
   aboutToDisappear(): void {
+    // Leaving the screen is the last safe moment before the page (or the whole
+    // process) goes away, so the position is written here as well as on scroll.
+    if (this.autoSnapshotTimer !== -1) {
+      clearTimeout(this.autoSnapshotTimer);
+      this.autoSnapshotTimer = -1;
+    }
+    this.saveReadPosition(true, true);
     this.alive = false;
   }
 
@@ -1280,7 +1628,7 @@ export struct UserDetail {
             if (this.headerActionsProgress() < 1) {
               Row({ space: 4 }) {
                 this.IconButton($r('sys.symbol.magnifyingglass'), $r('app.string.profile_search'),
-                  (): void => requestSearch('from:' + this.authorHandle().substring(1)))
+                  (): void => { this.searchOpen = true; })
                 this.GrokButton()
               }.opacity(1 - this.headerActionsProgress())
                 .hitTestBehavior(this.headerActionsProgress() < 0.1 ? HitTestMode.Default : HitTestMode.None)
@@ -1293,7 +1641,7 @@ export struct UserDetail {
         } else {
         this.GrokButton()
         this.IconButton($r('sys.symbol.magnifyingglass'), $r('app.string.profile_search'),
-          (): void => requestSearch('from:' + this.authorHandle().substring(1)))
+          (): void => { this.searchOpen = true; })
         }
         Stack() {
           this.IconButton($r('sys.symbol.ellipsis_circle'), $r('app.string.profile_more'),
@@ -1305,6 +1653,16 @@ export struct UserDetail {
         })
         .bindSheet($$this.listPickerOpen, this.ListPickerSheet(), sheetMaterialOptions({
           height: SheetSize.LARGE, showClose: true, backgroundColor: pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface)
+        }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.sheetCompactWindow))
+        .bindSheet($$this.searchOpen, this.ProfileSearchSheet(), sheetMaterialOptions({
+          height: SheetSize.MEDIUM, showClose: true, backgroundColor: pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface)
+        }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.sheetCompactWindow))
+        .bindSheet($$this.readBookmarksOpen, this.ReadBookmarksSheet(), sheetMaterialOptions({
+          height: SheetSize.MEDIUM,
+          detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+          showClose: false, dragBar: true,
+          backgroundColor: pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface),
+          onDisappear: (): void => { this.readBookmarksOpen = false; }
         }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.sheetCompactWindow))
       }
       .width('100%').height(60).padding({ left: 8, right: 8 }).clip(false)
@@ -1470,12 +1828,15 @@ export struct UserDetail {
 
   private tabLabel(index: number): Resource {
     if (index === 6) { return $r('app.string.profile_detail_likes'); }
-    if (index === 0) { return this.postsFilter === 'highlights' ? $r('app.string.profile_highlights_tab') :
-      $r('app.string.profile_detail_posts_tab'); }
+    if (index === 0) {
+      if (this.postsFilter === 'highlights') { return $r('app.string.profile_highlights_tab'); }
+      if (this.postsFilter === 'original') { return $r('app.string.profile_original_tab'); }
+      return $r('app.string.profile_detail_posts_tab');
+    }
     if (index === 1) { return $r('app.string.profile_detail_replies_tab'); }
     if (index === 3) { return $r('app.string.profile_reposts_tab'); }
     if (index === 4) { return $r('app.string.profile_articles_tab'); }
-    return this.mediaFilter === 'photo' ? $r('app.string.profile_photos_tab') : $r('app.string.profile_videos_tab');
+    return $r('app.string.profile_detail_media_tab');
   }
 
   private filterCheck(selected: boolean): SymbolGlyphModifier {
@@ -1492,12 +1853,22 @@ export struct UserDetail {
           symbolEndIcon: this.filterCheck(this.postsFilter === 'posts') })
           .selected(this.postsFilter === 'posts').contentFont({ size: 18 })
           .onClick((): void => this.choosePostsFilter('posts'))
+        MenuItem({ content: $r('app.string.profile_original_tab'),
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_and_pencil')),
+          symbolEndIcon: this.filterCheck(this.postsFilter === 'original') })
+          .selected(this.postsFilter === 'original').contentFont({ size: 18 })
+          .onClick((): void => this.choosePostsFilter('original'))
         MenuItem({ content: $r('app.string.profile_highlights_tab'),
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.star')),
           symbolEndIcon: this.filterCheck(this.postsFilter === 'highlights') })
           .selected(this.postsFilter === 'highlights').contentFont({ size: 18 })
           .onClick((): void => this.choosePostsFilter('highlights'))
       } else {
+        MenuItem({ content: $r('app.string.profile_media_all'),
+          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.square_grid_2x2')),
+          symbolEndIcon: this.filterCheck(this.mediaFilter === 'all') })
+          .selected(this.mediaFilter === 'all').contentFont({ size: 18 })
+          .onClick((): void => this.chooseMediaFilter('all'))
         MenuItem({ content: $r('app.string.profile_videos_tab'),
           symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.play_video')),
           symbolEndIcon: this.filterCheck(this.mediaFilter === 'video') })
@@ -1514,10 +1885,16 @@ export struct UserDetail {
 
   private tabSymbol(index: number): Resource {
     if (index === 6) { return $r('sys.symbol.heart'); }
-    if (index === 0) { return this.postsFilter === 'highlights' ? $r('sys.symbol.star') : $r('sys.symbol.doc_plaintext'); }
+    if (index === 0) {
+      if (this.postsFilter === 'highlights') { return $r('sys.symbol.star'); }
+      return this.postsFilter === 'original' ? $r('sys.symbol.square_and_pencil') : $r('sys.symbol.doc_plaintext');
+    }
     if (index === 1) { return $r('sys.symbol.message'); }
     if (index === 3) { return $r('sys.symbol.arrow_2_circlepath'); }
-    if (index === 2) { return this.mediaFilter === 'photo' ? $r('sys.symbol.picture_2') : $r('sys.symbol.play_video'); }
+    if (index === 2) {
+      if (this.mediaFilter === 'photo') { return $r('sys.symbol.picture_2'); }
+      return this.mediaFilter === 'video' ? $r('sys.symbol.play_video') : $r('sys.symbol.square_grid_2x2');
+    }
     return $r('sys.symbol.square_and_pencil');
   }
 
@@ -1720,6 +2097,16 @@ export struct UserDetail {
     .width('100%')
   }
 
+  private tabAutoStopped(tab: number): boolean {
+    return this.activityPages[this.activitySource(tab)].autoStopped;
+  }
+
+  private continuePaging(tab: number): void {
+    const state: ProfileActivityPage = this.activityPages[this.activitySource(tab)];
+    state.autoStopped = false;
+    this.loadProfilePage(this.activitySource(tab), false, true);
+  }
+
   @Builder
   private ActivityFooter(tab: number): void {
     Column() {
@@ -1728,11 +2115,23 @@ export struct UserDetail {
           LoadingProgress().width(26).height(26).color(this.accentColor)
         } else if (this.currentTabStatus(tab).length > 0) {
           Text(this.currentTabStatus(tab)).fontFamily(this.appFontFamily).fontSize(14).fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent)).textAlign(TextAlign.Center)
+          // A throttle is an account/IP signal from X, not a broken request.
+          // Offer the verification page and make clear that waiting also works.
+          if (this.currentTabRateLimited(tab)) {
+            Button($r('app.string.profile_rate_limit_verify')).backgroundColor(Color.Transparent).fontColor(this.accentColor)
+              .onClick((): void => this.openWeb('https://x.com', this.text($r('app.string.profile_rate_limit_verify'))))
+          }
           Button($r('app.string.profile_retry')).backgroundColor(Color.Transparent).fontColor(this.accentColor)
             .onClick((): void => this.retryTab(tab))
+        } else if (this.tabAutoStopped(tab) && this.tabMoreCursor(tab).length > 0) {
+          Text($r('app.string.profile_feed_cap_hint')).fontFamily(this.appFontFamily).fontSize(13)
+            .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+            .textAlign(TextAlign.Center).width('100%')
+          Button($r('app.string.profile_load_more_manual')).backgroundColor(Color.Transparent).fontColor(this.accentColor)
+            .onClick((): void => this.continuePaging(tab))
         } else if (this.tabMoreCursor(tab).length > 0) {
           Button($r('app.string.timeline_load_more')).backgroundColor(Color.Transparent).fontColor(this.accentColor)
-            .onClick((): void => { this.loadProfilePage(this.activitySource(tab), false); })
+            .onClick((): void => { this.loadProfilePage(this.activitySource(tab), false, true); })
         } else if (this.tabPosts(tab).length === 0) {
           Text($r('app.string.profile_activity_empty')).fontFamily(this.appFontFamily).fontSize(15).fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
         }
@@ -1750,10 +2149,11 @@ export struct UserDetail {
       backwardMode: NestedScrollMode.SELF_FIRST,
       header: (): void => this.ActivityHeader(tab),
       item: (index: number): void => this.ActivityPost(tab, this.tabPosts(tab)[index], index),
-      footer: (): void => this.ActivityFooter(tab), onLoadMore: (): void => {
+      footer: (): void => this.ActivityFooter(tab),
+      onVisibleItems: (start: number, end: number): void => { this.onProfileVisible(tab, start); }, onLoadMore: (): void => {
       if (this.selectedTab === tab && this.tabMoreCursor(tab).length > 0 &&
           !this.currentTabLoading(tab) && this.currentTabStatus(tab).length === 0) {
-          this.loadProfilePage(this.activitySource(tab), false);
+          this.loadProfilePage(this.activitySource(tab), false, false);
         }
       } })
   }
@@ -1776,6 +2176,178 @@ export struct UserDetail {
       this.ensureActivityLoaded(this.activityTabs()[target]);
     })
     .onAnimationEnd((index: number, event: SwiperAnimationEvent): void => { this.tabPosition = index; })
+  }
+
+  private isoDay(value: Date): string {
+    const month: number = value.getMonth() + 1;
+    const day: number = value.getDate();
+    return value.getFullYear().toString() + '-' + (month < 10 ? '0' : '') + month.toString() + '-' +
+      (day < 10 ? '0' : '') + day.toString();
+  }
+
+  private pickSearchDate(which: string): void {
+    const today: Date = new Date();
+    const current: string = which === 'since' ? this.searchSince : this.searchUntil;
+    this.getUIContext().showDatePickerDialog({
+      start: new Date('2006-03-21'),
+      end: today,
+      selected: current.length > 0 ? new Date(current) : today,
+      onDateAccept: (value: Date): void => {
+        if (which === 'since') {
+          this.searchSince = this.isoDay(value);
+        } else {
+          this.searchUntil = this.isoDay(value);
+        }
+      }
+    });
+  }
+
+  private submitProfileSearch(): void {
+    const term: string = this.searchText.trim();
+    if (term.length === 0 && this.searchSince.length === 0 && this.searchUntil.length === 0) {
+      return;
+    }
+    const handle: string = this.authorHandle().replace(/^@/, '').replace(/^from:/, '');
+    let query: string = 'from:' + handle;
+    if (this.searchSince.length > 0) { query += ' since:' + this.searchSince; }
+    if (this.searchUntil.length > 0) { query += ' until:' + this.searchUntil; }
+    if (term.length > 0) { query += ' ' + term; }
+    this.searchOpen = false;
+    this.searchText = '';
+    this.searchSince = '';
+    this.searchUntil = '';
+    requestSearch(query);
+  }
+
+  private searchDateValue(which: string): string {
+    return which === 'since' ? this.searchSince : this.searchUntil;
+  }
+
+  // Read inside the builder: a value passed in as a parameter is captured once
+  // and would keep showing the YYYY-MM-DD placeholder after a day is picked.
+  private searchDateLabel(label: Resource, which: string): string {
+    const value: string = this.searchDateValue(which);
+    return value.length > 0 ? value : this.text(label);
+  }
+
+  @Builder
+  private SearchDateChip(label: Resource, which: string): void {
+    Row({ space: 6 }) {
+      Text(this.searchDateLabel(label, which)).fontFamily(this.appFontFamily).fontSize(13)
+        .fontColor(this.searchDateValue(which).length > 0 ? this.accentColor :
+          pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+      if (this.searchDateValue(which).length > 0) {
+        SymbolGlyph($r('sys.symbol.xmark')).fontSize(12)
+          .fontColor([pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent)])
+          .onClick((): void => {
+            if (which === 'since') { this.searchSince = ''; } else { this.searchUntil = ''; }
+          })
+      }
+    }
+    .height(34).padding({ left: 12, right: 12 })
+    .backgroundColor(pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface))
+    .borderRadius(17)
+    .onClick((): void => this.pickSearchDate(which))
+  }
+
+  @Builder
+  private ReadBookmarksSheet(): void {
+    Column() {
+      // The title starts below the sheet's drag bar and rounded corner instead
+      // of hugging the top edge.
+      Column({ space: 6 }) {
+        Text($r('app.string.feed_bookmark_sheet_title')).fontFamily(this.appFontFamily).fontSize(20)
+          .fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).width('100%')
+        Text($r('app.string.feed_bookmark_hint')).fontFamily(this.appFontFamily).fontSize(13)
+          .fontColor($r('app.color.text_secondary')).width('100%')
+      }
+      .width('100%').alignItems(HorizontalAlign.Start).padding({ bottom: 16 })
+
+      Row({ space: 8 }) {
+        SymbolGlyph($r('sys.symbol.bookmark_fill')).fontSize(16).fontColor([this.accentColor])
+        Text($r('app.string.feed_bookmark_save_current')).fontFamily(this.appFontFamily).fontSize(15)
+          .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(1)
+      }
+      .width('100%').height(48).justifyContent(FlexAlign.Center).borderRadius(16)
+      .backgroundColor($r('app.color.bg_field'))
+      .onClick((): void => this.saveReadPosition(false, false))
+      .id('profile-read-bookmark-save')
+
+      if (this.readBookmarks.length === 0) {
+        Column({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.bookmark')).fontSize(30).fontColor([$r('app.color.text_secondary')])
+          Text($r('app.string.feed_bookmark_empty')).fontFamily(this.appFontFamily).fontSize(14)
+            .fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center).padding({ left: 12, right: 12 })
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding({ bottom: 24 })
+      } else {
+        List({ space: 0 }) {
+          ForEach(this.readBookmarks, (item: FeedBookmark): void => {
+            ListItem() {
+              this.ReadBookmarkRow(item)
+            }
+          }, (item: FeedBookmark): string => item.accountId + ':' + item.id + ':' + (item.auto ? 'a' : 'm'))
+        }
+        .width('100%').layoutWeight(1).padding({ top: 6 })
+        .scrollBar(BarState.Off)
+      }
+    }
+    .width('100%').height('100%').alignItems(HorizontalAlign.Start)
+    .padding({ left: 20, right: 20, top: 34, bottom: this.navigationIndicatorHeight + 16 })
+  }
+
+  @Builder
+  private ReadBookmarkRow(item: FeedBookmark): void {
+    Row({ space: 12 }) {
+      SymbolGlyph(item.auto ? $r('sys.symbol.clock') :
+        $r('sys.symbol.bookmark')).fontSize(18).fontColor([$r('app.color.text_secondary')])
+      Column({ space: 4 }) {
+        Row({ space: 8 }) {
+          Text(item.auto ? $r('app.string.feed_bookmark_last_left') : item.label)
+            .fontFamily(this.appFontFamily).fontSize(15).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).maxLines(1)
+          Text(this.bookmarkStamp(item.savedAt)).fontFamily(this.appFontFamily).fontSize(12)
+            .fontColor($r('app.color.text_secondary')).maxLines(1)
+        }.width('100%')
+        Text(item.snippet.length > 0 ? item.snippet : item.label).fontFamily(this.appFontFamily).fontSize(13)
+          .fontColor($r('app.color.text_secondary')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.xmark')).fontSize(14).fontColor([$r('app.color.text_secondary')])
+      }
+      .width(32).height(32).backgroundColor(Color.Transparent)
+      .accessibilityText($r('app.string.feed_bookmark_delete'))
+      .onClick((): void => this.removeReadBookmark(item))
+    }
+    .width('100%').padding({ top: 14, bottom: 14 })
+    .border({ width: { bottom: 0.5 }, color: $r('app.color.text_secondary') })
+    .onClick((): void => this.resumeReadBookmark(item))
+  }
+
+  @Builder
+  private ProfileSearchSheet(): void {
+    Column({ space: 12 }) {
+      Text($r('app.string.profile_search_in_posts')).fontFamily(this.appFontFamily)
+        .fontSize(20).fontWeight(FontWeight.Bold).fontColor(pageTextColor($r('app.color.text_primary'), this.pageBackgroundValue, Color.Transparent))
+        .width('100%')
+      Text(this.authorHandle()).fontFamily(this.appFontFamily).fontSize(14)
+        .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+        .width('100%')
+      PageSearchField({ value: this.searchText, placeholder: $r('app.string.profile_search_keyword_hint'),
+        onValueChange: (value: string): void => { this.searchText = value; } })
+      Text($r('app.string.profile_search_date_hint')).fontFamily(this.appFontFamily).fontSize(12)
+        .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+        .width('100%')
+      Row({ space: 10 }) {
+        this.SearchDateChip($r('app.string.desktop_search_since'), 'since')
+        this.SearchDateChip($r('app.string.desktop_search_until'), 'until')
+      }.width('100%')
+      Row({ space: 12 }) {
+        Button($r('app.string.profile_search_go')).onClick((): void => this.submitProfileSearch())
+        Button($r('app.string.compose_cancel')).backgroundColor(Color.Transparent)
+          .fontColor(this.accentColor).onClick((): void => { this.searchOpen = false; })
+      }.width('100%').justifyContent(FlexAlign.End)
+    }.width('100%').padding({ left: 20, right: 20, top: 24, bottom: this.navigationIndicatorHeight + 24 })
   }
 
   @Builder

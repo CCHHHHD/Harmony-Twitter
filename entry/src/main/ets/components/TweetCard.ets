@@ -47,6 +47,7 @@ import { PostLinkSpans } from './PostLinkSpans';
 import { EmojiSpans } from './EmojiSpans';
 import { EmojiCopyMenu } from '../utils/EmojiCopyMenu';
 import { openExternalLink, requestSearch } from '../utils/PostEntities';
+import { STORAGE_KEY_FILTER_KEYWORDS, contentFilterStore } from '../services/ContentFilterStore';
 import { hapticTick } from '../utils/Haptics';
 import { sharePost } from '../utils/SharePost';
 import { LIST_ITEM_PRESS_SCALE } from '../utils/SharedElementMotion';
@@ -77,6 +78,10 @@ const LONG_TEXT_CHARACTERS: number = 180;
 const LONG_TEXT_MAX_LINES: number = 6;
 const LONG_TEXT_MAX_LINES_EXPANDED: number = 400;
 const CARD_PRESS_MOVE_SLOP: number = 8;
+
+// Revealing a muted post lasts for the session. The ids survive card recycling,
+// so scrolling away and back does not re-blur something the reader opened once.
+const revealedKeywordPosts: Set<string> = new Set<string>();
 
 @Component
 export struct TweetCard {
@@ -183,6 +188,13 @@ export struct TweetCard {
   translationSettingsRevision: number = 0;
   @StorageLink(STORAGE_KEY_TRANSLATION_REPLACE_ORIGINAL) translationReplaceOriginal: boolean = false;
   @State translatedText: string = '';
+  // Translation is produced locally, after ContentFilterStore already ran, so
+  // a keyword that only appears in the translation is matched here instead.
+  @State private translationBlocked: boolean = false;
+  // A post matching a muted keyword keeps its row and blurs its content, so the
+  // timeline never re-flows; the reader can reveal this one card explicitly.
+  @StorageProp(STORAGE_KEY_FILTER_KEYWORDS) @Watch('refreshKeywordShield') private filterKeywordsValue: string = '';
+  @State private keywordShielded: boolean = false;
   @State private showingOriginal: boolean = false;
   @State translating: boolean = false;
   @State private lastAutoTranslationRevision: number = -1;
@@ -214,6 +226,11 @@ export struct TweetCard {
     this.reposted = this.tweet.reposted;
     this.bookmarked = this.tweet.bookmarked ?? false;
     this.restoreReadingState();
+    this.refreshKeywordShield();
+    // Some hosts build cards before the keyword list is published (the profile
+    // page loads its filters after the first frame), so re-check once the store
+    // has had a chance to land.
+    setTimeout((): void => { this.refreshKeywordShield(); }, 240);
     this.tryAutomaticTranslation();
   }
 
@@ -235,6 +252,7 @@ export struct TweetCard {
     if (saved.translationRevision !== this.translationSettingsRevision || saved.appLocale !== this.appLocale ||
       saved.accountRevision !== this.accountRevision) { return; }
     this.translatedText = saved.translatedText;
+    this.translationBlocked = this.hitsFilterKeyword(saved.translatedText);
     this.showingOriginal = saved.showingOriginal;
     this.translationWasAutomatic = saved.translationWasAutomatic;
     if (saved.translatedText.length > 0) { this.translationPostId = this.tweet.id; }
@@ -279,6 +297,7 @@ export struct TweetCard {
         this.resetTranslation();
       }
     }
+    this.refreshKeywordShield();
     this.tryAutomaticTranslation();
   }
 
@@ -307,10 +326,33 @@ export struct TweetCard {
     this.translationRequestGeneration++;
     this.translating = false;
     this.translatedText = '';
+    this.translationBlocked = false;
     this.showingOriginal = false;
     this.translationWasAutomatic = false;
     this.lastAutoTranslationRevision = -1;
     this.lastAutoTranslationPostId = '';
+  }
+
+  private hitsFilterKeyword(text: string): boolean {
+    return contentFilterStore.matchesKeywordText(text);
+  }
+
+  // Recomputed when the keyword list changes, when the post changes, and once a
+  // translation lands, because a muted word may only appear in the translation.
+  private refreshKeywordShield(): void {
+    const hit: boolean = contentFilterStore.matchesKeyword(this.tweet) ||
+      (this.translatedText.length > 0 && this.hitsFilterKeyword(this.translatedText));
+    this.keywordShielded = hit && !revealedKeywordPosts.has(this.tweet.id);
+  }
+
+  private revealKeywordShield(): void {
+    revealedKeywordPosts.add(this.tweet.id);
+    this.keywordShielded = false;
+    hapticTick();
+  }
+
+  private keywordShieldLabel(): string {
+    return contentFilterStore.matchedKeyword(this.tweet);
   }
 
   private tryAutomaticTranslation(): void {
@@ -406,7 +448,8 @@ export struct TweetCard {
   // Long posts collapse to a few lines with an explicit expander, matching how
   // X keeps the feed scannable.
   private textIsLong(): boolean {
-    const displayText: string = this.translationReplaceOriginal && this.translatedText.length > 0 && !this.showingOriginal ?
+    const displayText: string = this.translationReplaceOriginal && this.translatedText.length > 0 &&
+      !this.translationBlocked && !this.showingOriginal ?
       this.translatedText : this.tweet.text;
     return displayText.length > LONG_TEXT_CHARACTERS;
   }
@@ -436,7 +479,7 @@ export struct TweetCard {
   private translationMenuItems(): MenuElement[] {
     const items: MenuElement[] = [];
     items.push({
-      value: this.resourceText(this.translatedText.length > 0 ?
+      value: this.resourceText(this.translatedText.length > 0 && !this.translationBlocked ?
         $r('app.string.post_hide_translation') : $r('app.string.post_translate')),
       action: (): void => {
         this.runTranslation();
@@ -483,6 +526,8 @@ export struct TweetCard {
     this.translating = false;
     if (result.ok) {
       this.translatedText = result.text;
+      this.translationBlocked = this.hitsFilterKeyword(result.text);
+      this.refreshKeywordShield();
       this.saveReadingState();
       return;
     }
@@ -690,7 +735,8 @@ export struct TweetCard {
         repostCount: this.displayedRepostCount(), likeCount: this.displayedLikeCount(), viewCount: this.displayedViewCount(),
         likeScale: this.reduceMotion ? 1 : this.likeScale, repostRotation: this.reduceMotion ? 0 : this.repostRotation,
         bookmarkScale: this.reduceMotion ? 1 : this.bookmarkScale, liked: this.liked, reposted: this.reposted, bookmarked: this.bookmarked, accentColor: this.accentColor,
-        translationEnabled: this.translationEnabled, translating: this.translating, translated: this.translatedText.length > 0,
+        translationEnabled: this.translationEnabled, translating: this.translating,
+        translated: this.translatedText.length > 0 && !this.translationBlocked,
         onReply: (): void => { if (canPostAction(this.tweet, 'reply')) { this.onReply(this.tweet); } },
         onRepost: (): void => { void this.toggleRepost(); },
         onLike: (): void => { void this.toggleLike(); },
@@ -781,7 +827,7 @@ export struct TweetCard {
         }).width('100%')
       }
       Column({ space: 6 }) {
-          if (this.translatedText.length > 0 && !this.promotion && this.tweet.presentation?.visibility?.hidden !== true) {
+          if (this.translatedText.length > 0 && !this.translationBlocked && !this.promotion && this.tweet.presentation?.visibility?.hidden !== true) {
             PostTranslationInfo({ language: this.tweet.language ?? '', showingOriginal: this.showingOriginal,
               foreground: this.readingText($r('app.color.text_secondary')), accent: this.readingText(this.accentColor),
               onToggle: (): void => { this.showingOriginal = !this.showingOriginal; } })
@@ -789,7 +835,7 @@ export struct TweetCard {
         // Distinct branches remount EmojiSpans when an asynchronous translation
         // arrives; a helper value passed to its builder retains the initial text.
         if (this.tweet.presentation?.visibility?.hidden !== true) {
-          if (this.translationReplaceOriginal && this.translatedText.length > 0 && !this.showingOriginal) {
+          if (this.translationReplaceOriginal && this.translatedText.length > 0 && !this.translationBlocked && !this.showingOriginal) {
           Text() {
             PostLinkSpans(this.getUIContext(), this.translatedText, $r('app.float.timeline_column_body_font'), this.systemEmojiEnabled, (url: string): void => this.selectTranslatedPostLink(url))
           }.width('100%').fontSize($r('app.float.timeline_column_body_font'))
@@ -810,7 +856,7 @@ export struct TweetCard {
             .bindMenu(this.linkMenuVisible, this.LinkMenu(), { onDisappear: (): void => { this.linkMenuVisible = false; } })
             .onClick((): void => this.onOpen(this.tweet, this.sharedElementId))
           }
-          if (!this.translationReplaceOriginal && this.translatedText.length > 0 && !this.showingOriginal) {
+          if (!this.translationReplaceOriginal && this.translatedText.length > 0 && !this.translationBlocked && !this.showingOriginal) {
           Text() {
             PostLinkSpans(this.getUIContext(), this.translatedText, $r('app.float.timeline_column_body_font'), this.systemEmojiEnabled, (url: string): void => this.selectTranslatedPostLink(url))
           }.width('100%').fontSize($r('app.float.timeline_column_body_font'))
@@ -896,8 +942,62 @@ export struct TweetCard {
       this.themeDisplayMode, this.themeDarkSurface, this.avatarThemeDark), this.pageBackgroundValue);
   }
 
+  // Sits on top of the blurred row. Tapping anywhere on it reveals this one
+  // post; the settings stay untouched and the next render blurs it again.
+  // It is pinned to the measured row height, so a short post keeps exactly the
+  // same footprint whether it is hidden or revealed.
+  @Builder
+  private KeywordShield(): void {
+    Stack({ alignContent: Alignment.Center }) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        SymbolGlyph($r('sys.symbol.eye_slash'))
+          .fontSize(15)
+          .fontColor([this.readingText($r('app.color.text_secondary'))])
+        Text($r('app.string.post_keyword_shield_title')).fontFamily(this.appFontFamily)
+          .fontSize($r('sys.float.Body_M'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.readingText($r('app.color.text_primary')))
+      }
+      if (this.keywordShieldLabel().length > 0) {
+        Text() {
+          Span($r('app.string.post_keyword_shield_hint'))
+          Span(' ')
+          Span(this.keywordShieldLabel()).fontColor(this.readingText(this.accentColor))
+        }
+        .fontFamily(this.appFontFamily)
+        .fontSize($r('sys.float.Body_S'))
+        .fontColor(this.readingText($r('app.color.text_secondary')))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      Row({ space: 4 }) {
+        SymbolGlyph($r('sys.symbol.eye'))
+          .fontSize(14)
+          .fontColor([this.readingText(this.accentColor)])
+        Text($r('app.string.post_keyword_shield_reveal')).fontFamily(this.appFontFamily)
+          .fontSize($r('sys.float.Body_S'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.readingText(this.accentColor))
+      }
+      .margin({ top: 2 })
+    }
+    .padding({ left: 16, right: 16, top: 12, bottom: 12 })
+    .borderRadius(16)
+    .backgroundColor(fieldSurfaceColor(this.themeDisplayMode, this.themeDarkSurface))
+    .constraintSize({ maxWidth: '90%' })
+    .onClick((): void => this.revealKeywordShield())
+    }
+    .width('100%')
+    .height(this.cardHeight > 0 ? this.cardHeight : '100%')
+    .onClick((): void => this.revealKeywordShield())
+  }
+
   build(): void {
     if (!this.readerHidden) {
+    // The blurred row keeps its exact height, so a muted post never reshuffles
+    // the timeline; the sheet above it is the only interactive surface.
+    Stack({ alignContent: Alignment.Center }) {
     Column() {
       if (this.narrowColumn) { this.NarrowTimelineCard() } else {
       CommunitySource({ communityId: this.tweet.communityId ?? '', communityName: this.tweet.communityName ?? '', inset: 56 })
@@ -993,7 +1093,7 @@ export struct TweetCard {
                 Stack() {
                   SymbolGlyph($r('sys.symbol.ellipsis_circle'))
                     .fontSize(20)
-                    .fontColor([this.translatedText.length > 0 ? pageTextColor(this.accentColor, this.transparentBackground ? '' : this.pageBackgroundValue, fieldSurfaceColor(this.themeDisplayMode, this.themeDarkSurface)) :
+                    .fontColor([this.translatedText.length > 0 && !this.translationBlocked ? pageTextColor(this.accentColor, this.transparentBackground ? '' : this.pageBackgroundValue, fieldSurfaceColor(this.themeDisplayMode, this.themeDarkSurface)) :
                       pageTextColor($r('app.color.text_secondary'), this.transparentBackground ? '' : this.pageBackgroundValue, fieldSurfaceColor(this.themeDisplayMode, this.themeDarkSurface))])
                 }
                 .width(32)
@@ -1018,7 +1118,7 @@ export struct TweetCard {
           .width('100%')
           .alignItems(HorizontalAlign.Start)
 
-          if (this.translatedText.length > 0 && !this.promotion && this.tweet.presentation?.visibility?.hidden !== true) {
+          if (this.translatedText.length > 0 && !this.translationBlocked && !this.promotion && this.tweet.presentation?.visibility?.hidden !== true) {
             PostTranslationInfo({ language: this.tweet.language ?? '', showingOriginal: this.showingOriginal,
               foreground: this.readingText($r('app.color.text_secondary')), accent: this.readingText(this.accentColor),
               onToggle: (): void => { this.showingOriginal = !this.showingOriginal; } })
@@ -1036,7 +1136,7 @@ export struct TweetCard {
             this.PhotoPageIndicator()
           }
 
-          if (this.translationReplaceOriginal && this.translatedText.length > 0 && !this.showingOriginal) {
+          if (this.translationReplaceOriginal && this.translatedText.length > 0 && !this.translationBlocked && !this.showingOriginal) {
             Text(undefined, { controller: this.translatedTextController }) { PostLinkSpans(this.getUIContext(), this.translatedText, $r('sys.float.Body_L'), this.systemEmojiEnabled, (url: string): void => this.selectTranslatedPostLink(url)) }
               .fontSize($r('sys.float.Body_L'))
               .fontFamily(this.appFontFamily === DEFAULT_APP_FONT_FAMILY ? this.contentFontFamily : this.appFontFamily)
@@ -1124,7 +1224,7 @@ export struct TweetCard {
             .margin({ top: 6 })
           }
 
-          if (this.translatedText.length > 0 && !this.showingOriginal && !this.translationReplaceOriginal && this.tweet.presentation?.visibility?.hidden !== true) {
+          if (this.translatedText.length > 0 && !this.translationBlocked && !this.showingOriginal && !this.translationReplaceOriginal && this.tweet.presentation?.visibility?.hidden !== true) {
             Text() { PostLinkSpans(this.getUIContext(), this.translatedText, $r('sys.float.Body_L'), this.systemEmojiEnabled, (url: string): void => this.selectTranslatedPostLink(url)) }.fontFamily(this.appFontFamily)
               .bindMenu(this.translatedLinkMenuVisible, this.LinkMenu(), { onDisappear: (): void => { this.translatedLinkMenuVisible = false; } })
               .fontSize($r('sys.float.Body_L'))
@@ -1197,25 +1297,41 @@ export struct TweetCard {
     // rebuilds under the opening page.
     .transition(TransitionEffect.opacity(0.99))
     .focusable(true).focusOnTouch(false).hoverEffect(HoverEffect.Highlight)
-    .onKeyEvent((event: KeyEvent): boolean => activateInputKey(event, (): void => this.onOpen(this.tweet, this.sharedElementId)))
+    .onKeyEvent((event: KeyEvent): boolean => activateInputKey(event, (): void => {
+      if (!this.keywordShielded) { this.onOpen(this.tweet, this.sharedElementId); }
+    }))
     .onMouse((event: MouseEvent): void => contextInputMouse(event, (): void => {
-      if (!this.promotion) { this.inputMenuRequest++; }
+      if (!this.keywordShielded && !this.promotion) { this.inputMenuRequest++; }
     }))
     .onClick((): void => {
-      this.onOpen(this.tweet, this.sharedElementId);
+      // A blurred row is a placeholder: only the shield's reveal tap acts, so a
+      // stray tap cannot open the very post the keyword was meant to hide.
+      if (!this.keywordShielded) { this.onOpen(this.tweet, this.sharedElementId); }
     })
     .onTouch((event?: TouchEvent): void => {
-      this.onCardTouch(event);
+      if (!this.keywordShielded) { this.onCardTouch(event); }
     })
     .onVisibleAreaApproximateChange({ ratios: [0, 0.1], expectedUpdateInterval: 200 },
       (_visible: boolean, ratio: number): void => {
         this.visibleForViews = ratio > 0.1;
         if (ratio > 0.1) {
+          // Re-check on every appearance: a card can be built while the filter
+          // list or its translation is still on the way, and the profile page
+          // reuses cards across tabs.
+          if (!this.keywordShielded) { this.refreshKeywordShield(); }
           this.tryAutomaticTranslation();
           postViewCounts.requestMissing(this.tweet);
           if (this.recordRecommendationSeen) { homeSeenTweetStore.observe(getContext(this), this.tweet.id); }
         }
       })
+    // Strong enough that only the shape of the post remains readable; the hint
+    // card above it stays sharp because an overlay is not part of this render.
+    .blur(this.keywordShielded ? 30 : 0)
+    // Only after the row measured itself: before that a "100%" placeholder
+    // would briefly stretch the card, which is the jump this avoids.
+    if (this.keywordShielded && this.cardHeight > 0) { this.KeywordShield() }
+    }
+    .width('100%')
     }
   }
 }

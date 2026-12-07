@@ -6,6 +6,12 @@ export class ProfileActivityPage {
   loaded: boolean = false;
   loading: boolean = false;
   status: string = '';
+  // Set when an auto-load is refused (soft cap or rate limit). Auto paging
+  // stops so the feed cannot grow without bound or hammer the API; the footer
+  // offers an explicit "load more" button instead.
+  autoStopped: boolean = false;
+  rateLimited: boolean = false;
+  lastLoadAt: number = 0;
 }
 
 export class AccountAbout {

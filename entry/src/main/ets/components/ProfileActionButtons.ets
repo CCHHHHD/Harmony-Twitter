@@ -76,8 +76,10 @@ export struct ProfileActionButtons {
           .padding({ left: 8, right: 8 })
       }
     }.width(144).height(36).clip(false)
-      .scale({ x: ProfileHeaderMotion.interpolate(this.expandedWidth / 144, 1, this.progress),
-        y: ProfileHeaderMotion.interpolate(42 / 36, 1, this.progress), centerX: 0, centerY: 0 })
+      // Only the height eases in; never scale x. A horizontal transform here
+      // stretches the "Following" label up to expandedWidth/144 (~2.2x) and
+      // makes it span the whole toolbar mid-scroll.
+      .scale({ x: 1, y: ProfileHeaderMotion.interpolate(42 / 36, 1, this.progress), centerX: 0, centerY: 0 })
       .opacity(this.progress)
       .hitTestBehavior(this.progress >= 0.5 ? HitTestMode.Default : HitTestMode.None)
       .accessibilityLevel(this.progress >= 0.5 ? 'auto' : 'no-hide-descendants')

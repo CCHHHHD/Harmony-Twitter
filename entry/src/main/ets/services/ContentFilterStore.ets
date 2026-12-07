@@ -176,10 +176,59 @@ export class ContentFilterStore {
     if (this.userMuted(tweet, settings.mutedUsersText)) {
       return true;
     }
-    if (this.keywordMuted(tweet, settings.keywordsText)) {
+    // Muted keywords no longer drop the row. Timeline order stays untouched and
+    // the card blurs itself instead, so a hidden post is still visible as a
+    // placeholder the reader can reveal on purpose.
+    return false;
+  }
+
+  // Read straight from the published list so a card can decide on its own
+  // whether it needs the blur treatment without reloading the settings.
+  matchesKeyword(tweet: Tweet): boolean {
+    if (this.matchesKeywordText(tweet.text)) {
       return true;
     }
+    return tweet.quotedTweet !== undefined && this.matchesKeywordText(tweet.quotedTweet.text);
+  }
+
+  matchesKeywordText(text: string): boolean {
+    if (text.length === 0) {
+      return false;
+    }
+    const keywords: string = AppStorage.get<string>(STORAGE_KEY_FILTER_KEYWORDS) ?? '';
+    if (keywords.length === 0) {
+      return false;
+    }
+    const tokens: string[] = this.tokens(keywords, false);
+    const body: string = text.toLowerCase();
+    for (let i: number = 0; i < tokens.length; i++) {
+      if (body.includes(tokens[i])) {
+        return true;
+      }
+    }
     return false;
+  }
+
+  // The first token that matched, so the placeholder can name the rule that
+  // hid the post without printing the content itself.
+  matchedKeyword(tweet: Tweet): string {
+    const keywords: string = AppStorage.get<string>(STORAGE_KEY_FILTER_KEYWORDS) ?? '';
+    if (keywords.length === 0) {
+      return '';
+    }
+    const tokens: string[] = this.tokens(keywords, false);
+    const texts: string[] = [tweet.text];
+    if (tweet.quotedTweet !== undefined) {
+      texts.push(tweet.quotedTweet.text);
+    }
+    for (let i: number = 0; i < tokens.length; i++) {
+      for (let j: number = 0; j < texts.length; j++) {
+        if (texts[j].toLowerCase().includes(tokens[i])) {
+          return tokens[i];
+        }
+      }
+    }
+    return '';
   }
 
   private hasMedia(tweet: Tweet): boolean {
@@ -205,23 +254,6 @@ export class ContentFilterStore {
     for (let i: number = 0; i < tokens.length; i++) {
       const token: string = tokens[i];
       if (handle === token || name === token || id === token) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private keywordMuted(tweet: Tweet, keywordsText: string): boolean {
-    const tokens: string[] = this.tokens(keywordsText, false);
-    if (tokens.length === 0) {
-      return false;
-    }
-    let body: string = tweet.text.toLowerCase();
-    if (tweet.quotedTweet !== undefined) {
-      body += '\n' + tweet.quotedTweet.text.toLowerCase();
-    }
-    for (let i: number = 0; i < tokens.length; i++) {
-      if (body.includes(tokens[i])) {
         return true;
       }
     }
