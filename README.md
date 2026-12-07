@@ -103,7 +103,7 @@ Harmony X 并非仅替换外观，而是面向 HarmonyOS API 26 的 OpenTwit 改
 
 | 项目 | 当前配置 |
 |:--|:--|
-| 应用 | `Harmony Twitter` · `com.harmony.twitter` · 版本 `1.0.0`（`versionCode` 50，基于 HarmonyX v3.9.0 二次开发） |
+| 应用 | `Harmony Twitter` · `com.harmony.twitter` · 版本 `1.1.0`（`versionCode` 59，基于 HarmonyX v3.9.0 二次开发） |
 | 模块 | `entry` · Stage 模型 · `modelVersion` 5.0.0 |
 | SDK 配置 | 未显式设置编译 SDK（使用本机 DevEco SDK）· 兼容 SDK `6.0.2 (API 22)` · 目标 SDK `26.0.0` |
 | 设备 | `phone`、`tablet`、`2in1` · 全屏 `EntryAbility` |
