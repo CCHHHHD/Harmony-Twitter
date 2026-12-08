@@ -704,6 +704,16 @@ struct Index {
   // declares timeline_type as SearchProductInput, so these map straight onto it.
   @State searchProduct: string = 'Latest';
   @State exploreUsers: UserRow[] = [];
+  // A handle typed on its own also names an account; that account is pinned
+  // above the post results so searching a handle never looks like it failed.
+  @State private pinnedSearchUser: UserRow | null = null;
+  // X leaves some accounts out of SearchTimeline (sensitive ones, mostly), so a
+  // from: query comes back empty even though the profile reads fine. The
+  // fallback walks that profile's own timeline instead.
+  private searchScanMode: boolean = false;
+  private searchScanHandle: string = '';
+  private searchScanScanned: number = 0;
+  private searchScanUserIds: Map<string, string> = new Map();
   @State private searchHistory: string[] = [];
   @State private searchRecentUsers: UserRow[] = [];
   @State private searchSuggestionTopics: string[] = [];
@@ -1773,10 +1783,10 @@ struct Index {
 
   private submitSearchFromHeader(value: string, inResults: boolean): void {
     let query: string = value.trim();
-    // The entry page hides operators behind chips, so fold them back in when
-    // the reader edits only the keyword; otherwise the dates would be lost.
-    if (!inResults && this.hasQueryChips()) {
-      query = this.queryWithChips(query);
+    // A query that already carries its own operators replaces the chips, which
+    // would otherwise be appended on top and turn into a query nobody typed.
+    if (!inResults) {
+      query = this.queryForSubmit(query);
     }
     if (query.length === 0) { return; }
     this.submitSearch(query, 'typed_query');
@@ -5266,6 +5276,28 @@ struct Index {
     return this.queryChipFrom.length > 0 || this.queryChipSince.length > 0 || this.queryChipUntil.length > 0;
   }
 
+  // The entry page hides operators behind chips, so a keyword is normally
+  // submitted together with the conditions already on screen. A lone handle is
+  // the exception: it names one account, and the author/date chips a profile
+  // search left behind would turn it into "from:that since:..." — a query that
+  // can only come back empty.
+  private queryForSubmit(value: string): string {
+    const query: string = value.trim();
+    if (query.length === 0 || !this.hasQueryChips()) {
+      return query;
+    }
+    if (/(?:^|\s)(?:from|since|until):/i.test(query)) {
+      this.syncQueryChips(query);
+      return query;
+    }
+    const handle: string = this.searchSoloHandle(query);
+    if (handle.length > 0 && handle.toLowerCase() !== this.queryChipFrom.toLowerCase()) {
+      this.clearQueryChips();
+      return query;
+    }
+    return this.queryWithChips(query);
+  }
+
   private removeQueryChip(which: string): void {
     if (which === 'from') { this.queryChipFrom = ''; }
     else if (which === 'since') { this.queryChipSince = ''; }
@@ -5411,15 +5443,38 @@ struct Index {
   // Same idea for search: the private surface returns X's own result page,
   // while the OAuth path can only offer the rate-limited recent-search API.
   private async searchViaPrivate(query: string, cursor: string): Promise<TweetPage | null> {
+    // Once the scan has taken over, older pages keep coming from the profile:
+    // the server search has nothing to add for this account.
+    if (this.searchScanMode && this.searchScanHandle.length > 0) {
+      return this.scanAuthorPosts(this.searchScanHandle, query, cursor);
+    }
     const result: XPrivateResult =
       await this.xPrivate.searchTimeline(this.effectiveSearchQuery(query), cursor, 20, this.searchProduct,
         this.activeSearchQuerySource);
     this.lastSearchStatus = result.status;
     this.lastSearchError = result.ok ? '' : result.body.substring(0, 200);
+    // An empty page and a refused request mean the same thing for a from:
+    // query: the post index cannot answer it, so the profile timeline has to.
+    const page: TweetPage | null = result.ok ? XTimelineParser.parse(result.body) : null;
+    if (cursor.length === 0) {
+      const handle: string = this.searchFromHandle(query);
+      if (handle.length > 0 && (page === null || page.tweets.length === 0)) {
+        const scanned: TweetPage | null = await this.scanAuthorPosts(handle, query, '');
+        if (scanned !== null) {
+          this.searchScanMode = true;
+          this.searchScanHandle = handle;
+          // Whatever the post search answered is no longer what the page
+          // shows, so its rejected status must not be reported as the reason.
+          this.lastSearchStatus = 200;
+          this.lastSearchError = '';
+          return scanned;
+        }
+      }
+    }
     if (!result.ok) {
       return null;
     }
-    return XTimelineParser.parse(result.body);
+    return page;
   }
 
   private selectSearchProduct(product: string): void {
@@ -5546,6 +5601,205 @@ struct Index {
     return XTimelineParser.parseUserList(result.body);
   }
 
+  // X's People index does not cover every account, and a bare handle typed into
+  // the post tabs usually matches no post. Both cases are fixed by resolving the
+  // handle exactly through UserByScreenName.
+  private searchHandleCandidate(query: string, allowBare: boolean): string {
+    const trimmed: string = query.trim();
+    if (trimmed.startsWith('@')) {
+      const name: string = trimmed.substring(1);
+      return /^[A-Za-z0-9_]{1,15}$/.test(name) ? name : '';
+    }
+    if (!allowBare) {
+      return '';
+    }
+    return /^[A-Za-z0-9_]{1,15}$/.test(trimmed) ? trimmed : '';
+  }
+
+  private async lookupUserByHandle(handle: string): Promise<UserRow | null> {
+    if (!this.xPrivate.isSignedIn() || handle.length === 0) {
+      return null;
+    }
+    const result: XPrivateResult = await this.xPrivate.userByScreenName(handle);
+    if (result.ok) {
+      const profile: UserRow | null = XTimelineParser.parseUserByScreenName(result.body);
+      if (profile !== null) {
+        return profile;
+      }
+    }
+    // Accounts the profile surface withholds (sensitive ones, mostly) answer
+    // user_by_screen_name with nothing, while the People index still lists
+    // them. Resolving the id from there keeps the handle openable and lets a
+    // profile timeline be walked for a query the post index refuses.
+    const listed: XPrivateResult =
+      await this.xPrivate.searchTimeline(handle, '', 20, 'People', 'typed_query');
+    if (!listed.ok) {
+      return null;
+    }
+    const page: UserListPage | null = XTimelineParser.parseUserList(listed.body);
+    if (page === null) {
+      return null;
+    }
+    const wanted: string = handle.toLowerCase();
+    for (let i: number = 0; i < page.users.length; i++) {
+      if (page.users[i].username.toLowerCase() === wanted) {
+        return page.users[i];
+      }
+    }
+    return null;
+  }
+
+  // Only a lone handle counts as an account lookup. A word with a space or an
+  // operator belongs to the post tabs, where it means a keyword.
+  private searchSoloHandle(query: string): string {
+    const trimmed: string = query.trim();
+    if (!/^@?[A-Za-z0-9_]{1,15}$/.test(trimmed)) {
+      return '';
+    }
+    return trimmed.startsWith('@') ? trimmed.substring(1) : trimmed;
+  }
+
+  private searchFromHandle(query: string): string {
+    const tokens: string[] = query.trim().split(/\s+/);
+    for (let i: number = 0; i < tokens.length; i++) {
+      const token: string = tokens[i];
+      if (token.startsWith('from:') && token.length > 5) {
+        const handle: string = token.substring(5);
+        return /^[A-Za-z0-9_]{1,15}$/.test(handle) ? handle : '';
+      }
+    }
+    return '';
+  }
+
+  private searchQueryDate(query: string, which: string): string {
+    const tokens: string[] = query.trim().split(/\s+/);
+    const prefix: string = which + ':';
+    for (let i: number = 0; i < tokens.length; i++) {
+      const token: string = tokens[i];
+      if (token.startsWith(prefix) && this.isIsoDay(token.substring(prefix.length))) {
+        return token.substring(prefix.length);
+      }
+    }
+    return '';
+  }
+
+  private scanPostDay(createdAt: string): string {
+    if (/^\d{4}-\d{2}-\d{2}/.test(createdAt)) {
+      return createdAt.substring(0, 10);
+    }
+    const parsed: number = Date.parse(createdAt);
+    return isNaN(parsed) ? '' : this.isoDay(new Date(parsed));
+  }
+
+  private scanPostMatches(post: Tweet, terms: string[], since: string, until: string): boolean {
+    if (terms.length > 0) {
+      let haystack: string = post.text;
+      if (post.quotedTweet !== undefined) {
+        haystack += ' ' + post.quotedTweet.text;
+      }
+      haystack = haystack.toLowerCase();
+      for (let i: number = 0; i < terms.length; i++) {
+        if (haystack.indexOf(terms[i]) < 0) {
+          return false;
+        }
+      }
+    }
+    const day: string = this.scanPostDay(post.createdAt);
+    if (day.length === 0) {
+      return true;
+    }
+    if (since.length > 0 && day < since) {
+      return false;
+    }
+    if (until.length > 0 && day > until) {
+      return false;
+    }
+    return true;
+  }
+
+  // SearchTimeline refuses a few accounts outright, and no operator reveals
+  // them again. Their profile timeline is still readable, so a from: query
+  // falls back to walking it and matching here. A small batch per request keeps
+  // each "load more" responsive instead of stalling on a deep scan.
+  private async scanAuthorPosts(handle: string, query: string, cursor: string): Promise<TweetPage | null> {
+    const key: string = handle.toLowerCase();
+    let userId: string = this.searchScanUserIds.get(key) ?? '';
+    if (userId.length === 0) {
+      const row: UserRow | null = await this.lookupUserByHandle(handle);
+      if (row === null) {
+        return null;
+      }
+      userId = row.id;
+      this.searchScanUserIds.set(key, userId);
+    }
+    const keyword: string = this.searchKeyword(query).toLowerCase().trim();
+    const rawTerms: string[] = keyword.length === 0 ? [] : keyword.split(/\s+/);
+    const terms: string[] = [];
+    for (let i: number = 0; i < rawTerms.length; i++) {
+      const term: string = rawTerms[i];
+      // Operators such as filter:sensitive are server instructions, not words
+      // to look for in the text.
+      if (term.length > 0 && term.indexOf(':') < 0 && !term.startsWith('-')) {
+        terms.push(term);
+      }
+    }
+    const since: string = this.searchQueryDate(query, 'since');
+    const until: string = this.searchQueryDate(query, 'until');
+    const collected: Tweet[] = [];
+    let next: string = cursor;
+    let scanned: number = 0;
+    let blockedStatus: number = 0;
+    let blockedBody: string = '';
+    const pages: number = cursor.length === 0 ? 6 : 10;
+    for (let i: number = 0; i < pages; i++) {
+      const result: XPrivateResult = await this.xPrivate.userTweets(userId, next, 20);
+      if (!result.ok) {
+        // The profile timeline itself refused the read: that is a failure worth
+        // reporting, not an empty result set.
+        blockedStatus = result.status;
+        blockedBody = result.body.substring(0, 200);
+        break;
+      }
+      const page: TweetPage | null = XTimelineParser.parse(result.body);
+      if (page === null) {
+        break;
+      }
+      scanned += page.tweets.length;
+      let oldestDay: string = '';
+      for (let p: number = 0; p < page.tweets.length; p++) {
+        const post: Tweet = page.tweets[p];
+        if (this.scanPostMatches(post, terms, since, until)) {
+          collected.push(post);
+        }
+        const day: string = this.scanPostDay(post.createdAt);
+        if (day.length > 0) {
+          oldestDay = day;
+        }
+      }
+      // Every page is older than the last one, so once the window's start has
+      // been passed there is nothing left to match.
+      if (since.length > 0 && oldestDay.length > 0 && oldestDay < since) {
+        next = '';
+        break;
+      }
+      if (page.nextToken.length === 0 || page.nextToken === next) {
+        next = '';
+        break;
+      }
+      next = page.nextToken;
+      if (collected.length >= 20) {
+        break;
+      }
+    }
+    this.searchScanScanned += scanned;
+    if (collected.length === 0 && blockedStatus !== 0) {
+      this.lastSearchStatus = blockedStatus;
+      this.lastSearchError = blockedBody;
+      return null;
+    }
+    return { tweets: collected, nextToken: next };
+  }
+
   private openUserRow(row: UserRow): void {
     const author: TweetAuthor = {
       id: row.id,
@@ -5586,8 +5840,6 @@ struct Index {
   private onSearchInputChanged(value: string): void {
     this.searchEntryText = value;
     this.cancelSearchSuggestions();
-    // The filter editor shows no suggestions, so there is nothing to fetch.
-    if (this.searchEntryFromResults) { return; }
     const query: string = value.trim();
     if (query.length === 0 || !this.xPrivate.isSignedIn()) { return; }
     this.searchSuggestionLoading = true;
@@ -5601,20 +5853,42 @@ struct Index {
 
   private async loadSearchSuggestions(query: string, revision: number, session: number): Promise<void> {
     try {
+      let users: UserRow[] = [];
+      let failed: boolean = false;
       const result: XPrivateResult = await this.xPrivate.searchSuggestions(query);
       if (!this.isCurrentSearchSuggestion(query, revision, session)) { return; }
       if (result.ok) {
         const page: SearchSuggestions = XSearchSuggestionParser.parse(result.body);
         this.searchSuggestionTopics = page.topics;
-        this.searchSuggestionUsers = page.users;
+        users = page.users;
       } else {
         // Older sessions can still use the existing People timeline operation.
         const fallback: XPrivateResult = await this.xPrivate.searchTimeline(query, '', 10, 'People', 'typed_query');
         if (!this.isCurrentSearchSuggestion(query, revision, session)) { return; }
         const fallbackPage: UserListPage | null = fallback.ok ? XTimelineParser.parseUserList(fallback.body) : null;
-        this.searchSuggestionUsers = fallbackPage !== null ? fallbackPage.users.slice(0, 10) : [];
-        this.searchSuggestionFailed = !fallback.ok;
+        users = fallbackPage !== null ? fallbackPage.users : [];
+        failed = !fallback.ok;
       }
+      const handle: string = this.searchSoloHandle(query);
+      if (handle.length > 0) {
+        // A typed handle names exactly one account, and the typeahead endpoint
+        // leaves some of them out. Resolving it on its own puts that space at
+        // the top of the list even when the index has never heard of it.
+        const exact: UserRow | null = await this.lookupUserByHandle(handle);
+        if (!this.isCurrentSearchSuggestion(query, revision, session)) { return; }
+        if (exact !== null) {
+          const merged: UserRow[] = [exact];
+          for (let i: number = 0; i < users.length; i++) {
+            if (users[i].id !== exact.id) {
+              merged.push(users[i]);
+            }
+          }
+          users = merged;
+          failed = false;
+        }
+      }
+      this.searchSuggestionUsers = users.slice(0, 10);
+      this.searchSuggestionFailed = failed;
     } catch (error) {
       if (this.isCurrentSearchSuggestion(query, revision, session)) { this.searchSuggestionFailed = true; }
     } finally {
@@ -5638,7 +5912,7 @@ struct Index {
     const raw: string = term.trim();
     // Submitting from the filter editor keeps the chips, so a picked day is not
     // dropped when the keyword is sent; a chip-only search is allowed too.
-    const query: string = !fromHistory && this.hasQueryChips() ? this.queryWithChips(raw) : raw;
+    const query: string = !fromHistory ? this.queryForSubmit(raw) : raw;
     if (query.trim().length === 0) { return; }
     this.submitSearch(query, fromHistory ? 'recent_search_click' : 'typed_query');
     this.showSearchResultsPage();
@@ -10897,11 +11171,22 @@ struct Index {
   private SearchEntryList(): void {
     List({ scroller: this.searchHistoryScroller }) {
       if (this.searchEntryFromResults) {
-        // Editing a running search is a filter task: no history, trends, or
-        // people suggestions, just the panel of applied conditions and the
-        // submit row. The panel rides inside the list so it starts below the
-        // title bar rather than under the status bar.
+        // Editing a running search is mostly a filter task, so history and
+        // trends stay out of the way. A typed handle is the exception: it names
+        // one account, and that space has to be reachable from here too.
         ListItem() { this.SearchFilterPanel() }
+        ForEach(this.searchSuggestionUsers, (row: UserRow) => {
+          ListItem() {
+            UserRowCard({ row: row, showFollow: false, horizontalPadding: 0,
+              onOpen: (user: UserRow): void => this.openSearchUser(user, true) })
+          }
+        }, (row: UserRow): string => 'search-filter-user-' + row.id)
+        if (this.searchSuggestionLoading) {
+          ListItem() {
+            Row() { LoadingProgress().width(24).height(24).color(this.accentColor) }
+              .width('100%').justifyContent(FlexAlign.Center).padding({ top: 12, bottom: 12 })
+          }
+        }
         this.SearchEntrySubmitRow()
       } else {
       ListItem() { this.QueryChipsEditorRow() }
@@ -11023,6 +11308,16 @@ struct Index {
 
   private searchResultRows(index: number): SearchResultRow[] {
     const rows: SearchResultRow[] = [];
+    // A typed handle names an account, so that account leads the post results
+    // instead of being buried under keyword matches. The account tabs already
+    // list accounts, so this only applies to the post tabs.
+    if (SEARCH_PRODUCT_IDS[index] !== 'People' && this.pinnedSearchUser !== null) {
+      const pinned: UserRow = this.pinnedSearchUser as UserRow;
+      const userRow: SearchResultRow = new SearchResultRow();
+      userRow.key = 'pinned-user-' + pinned.id;
+      userRow.user = pinned;
+      rows.push(userRow);
+    }
     const timeline: SearchTimelineRow[] = this.searchTimelineRows(index);
     for (let i: number = 0; i < timeline.length; i++) {
       const row: SearchResultRow = new SearchResultRow();
@@ -11096,14 +11391,20 @@ struct Index {
 
   @Builder
   private SearchResultsFooter(index: number): void {
-    if (this.searchResultKeys(index).length > 0) {
+    if (this.searchPagePosts(index).length > 0 ||
+      (SEARCH_PRODUCT_IDS[index] !== 'People' && this.searchPageUsers(index).length > 0) ||
+      (index === this.searchProductIndex() && this.hasMoreExplore)) {
       this.ExploreWaterFlowFooter()
-    } else if (!this.searchPageLoading(index) && this.activeExploreQuery.length > 0) {
-      Text(SEARCH_PRODUCT_IDS[index] === 'Lists' ? $r('app.string.search_lists_empty') :
-        this.searchPageStatus(index).length > 0 ? this.searchPageStatus(index) : $r('app.string.search_empty_hint'))
-        .fontFamily(this.appFontFamily).fontSize($r('sys.float.Body_L'))
-        .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
-        .width('100%').textAlign(TextAlign.Center).padding({ top: 48, bottom: 48 })
+    } else if (this.pinnedSearchUser === null || SEARCH_PRODUCT_IDS[index] === 'People') {
+      // The pinned account alone is the whole answer for that query, so no
+      // empty-result block is drawn under it.
+      if (!this.searchPageLoading(index) && this.activeExploreQuery.length > 0) {
+        Text(SEARCH_PRODUCT_IDS[index] === 'Lists' ? $r('app.string.search_lists_empty') :
+          this.searchPageStatus(index).length > 0 ? this.searchPageStatus(index) : $r('app.string.search_empty_hint'))
+          .fontFamily(this.appFontFamily).fontSize($r('sys.float.Body_L'))
+          .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+          .width('100%').textAlign(TextAlign.Center).padding({ top: 48, bottom: 48 })
+      }
     }
   }
 
@@ -11541,6 +11842,17 @@ struct Index {
     this.exploreResults = [];
     this.exploreUsers = [];
     this.exploreStatus = '';
+    this.pinnedSearchUser = null;
+    this.searchScanMode = false;
+    this.searchScanHandle = '';
+    this.searchScanScanned = 0;
+    // A from: filter only means something to the post tabs. Landing here from a
+    // profile search while the last visit ended on "People" used to run the
+    // query against an account index, which can only answer with nothing.
+    if (query.indexOf('from:') >= 0 && (this.searchProduct === 'People' ||
+      this.searchProduct === 'Lists')) {
+      this.searchProduct = 'Latest';
+    }
     this.searchLoading = query.length > 0;
     if (!this.hasAnySession()) {
       this.searchLoading = false;
@@ -11551,6 +11863,21 @@ struct Index {
       this.searchLoading = false;
       this.exploreResults = [];
       return;
+    }
+    const soloHandle: string = this.searchSoloHandle(query);
+    if (soloHandle.length > 0 && this.searchProduct !== 'People' && this.xPrivate.isSignedIn()) {
+      this.lookupUserByHandle(soloHandle).then((row: UserRow | null): void => {
+        if (requestId !== this.searchRequestId || query !== this.activeExploreQuery) {
+          return;
+        }
+        if (row !== null) {
+          this.pinnedSearchUser = row;
+        } else if (this.exploreResults.length === 0 && this.exploreStatus.length === 0) {
+          // The word was not an account after all, so the empty page needs the
+          // usual explanation.
+          this.exploreStatus = this.searchFailureStatus();
+        }
+      });
     }
     if (this.searchProduct === 'Lists') {
       this.searchLoading = false;
@@ -11567,21 +11894,48 @@ struct Index {
         this.exploreStatus = this.text($r('app.string.user_list_sign_in'));
         return;
       }
+      const handle: string = this.searchHandleCandidate(query, true);
       this.searchPeopleViaPrivate(query, '').then((page: UserListPage | null): void => {
         if (requestId !== this.searchRequestId || query !== this.activeExploreQuery) {
           return;
         }
-        this.searchLoading = false;
-        if (page !== null && page.users.length > 0) {
-          this.exploreUsers = page.users;
-          this.exploreNextToken = page.nextToken;
-          this.hasMoreExplore = page.nextToken.length > 0;
-          this.exploreStatus = page.users.length + this.text($r('app.string.toast_results_suffix')) +
-            this.activeSearchFilterSuffix();
-        } else {
-          this.exploreUsers = [];
-          this.exploreStatus = this.searchFailureStatus();
+        const listed: UserRow[] = page !== null ? page.users : [];
+        const nextToken: string = page !== null ? page.nextToken : '';
+        const finish = (users: UserRow[], token: string): void => {
+          this.searchLoading = false;
+          if (users.length > 0) {
+            this.exploreUsers = users;
+            this.exploreNextToken = token;
+            this.hasMoreExplore = token.length > 0;
+            this.exploreStatus = users.length + this.text($r('app.string.toast_results_suffix')) +
+              this.activeSearchFilterSuffix();
+          } else {
+            this.exploreUsers = [];
+            this.exploreStatus = this.searchFailureStatus();
+          }
+        };
+        if (handle.length === 0) {
+          finish(listed, nextToken);
+          return;
         }
+        // Pin the exact account above whatever the index returned, so an
+        // account missing from the index is still reachable by its handle.
+        this.lookupUserByHandle(handle).then((exact: UserRow | null): void => {
+          if (requestId !== this.searchRequestId || query !== this.activeExploreQuery) {
+            return;
+          }
+          if (exact === null) {
+            finish(listed, nextToken);
+            return;
+          }
+          const merged: UserRow[] = [exact];
+          for (let i: number = 0; i < listed.length; i++) {
+            if (listed[i].id !== exact.id) {
+              merged.push(listed[i]);
+            }
+          }
+          finish(merged, nextToken);
+        });
       });
       return;
     }
@@ -11602,12 +11956,34 @@ struct Index {
             duration: 1500
           });
         } else {
+          // A bare @handle usually has no post matches while the account itself
+          // still exists. Hand the query to People, which resolves it exactly,
+          // instead of leaving an empty page that looks like a broken search.
+          const handle: string = this.searchHandleCandidate(query, false);
+          if (handle.length > 0) {
+            this.searchProduct = 'People';
+            this.submitSearch(query, querySource);
+            return;
+          }
+          // The scan found no match in the pages it read, but older posts are
+          // still reachable; the footer keeps offering them.
+          if (this.searchScanMode && page !== null && page.nextToken.length > 0) {
+            this.exploreResults = [];
+            this.exploreNextToken = page.nextToken;
+            this.hasMoreExplore = true;
+            this.exploreStatus = this.text($r('app.string.search_scan_empty'));
+            return;
+          }
           this.exploreResults = [];
-          this.exploreStatus = this.searchFailureStatus();
-          promptAction.showToast({
-            message: this.text($r('app.string.toast_no_live_results')),
-            duration: 2000
-          });
+          // A lone handle is answered by the account row pinned above, so an
+          // empty post list needs no "nothing found" line under it.
+          if (soloHandle.length === 0) {
+            this.exploreStatus = this.searchFailureStatus();
+            promptAction.showToast({
+              message: this.text($r('app.string.toast_no_live_results')),
+              duration: 2000
+            });
+          }
         }
       });
       return;

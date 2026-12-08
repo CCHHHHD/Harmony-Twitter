@@ -549,6 +549,27 @@ export class XTimelineParser {
     };
   }
 
+  // UserByScreenName returns one profile rather than a timeline. Search's
+  // People index does not cover every account, so this is the exact-match path
+  // used to fill the gap when a handle is typed.
+  static parseUserByScreenName(body: string): UserRow | null {
+    try {
+      const json: Record<string, Object> = JSON.parse(body) as Record<string, Object>;
+      const data: Record<string, Object> = XTimelineParser.obj(json, 'data');
+      let result: Record<string, Object> = XTimelineParser.obj(data, 'user_result_by_screen_name');
+      result = XTimelineParser.obj(result, 'result');
+      if (Object.keys(result).length === 0) {
+        result = XTimelineParser.obj(data, 'user');
+      }
+      if (Object.keys(result).length === 0) {
+        return null;
+      }
+      return XTimelineParser.rowFromUser(result);
+    } catch (error) {
+      return null;
+    }
+  }
+
   private static dedupeUsers(rows: UserRow[]): UserRow[] {
     const seen: string[] = [];
     const out: UserRow[] = [];

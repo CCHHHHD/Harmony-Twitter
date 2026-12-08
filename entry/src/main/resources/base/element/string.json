@@ -13291,6 +13291,10 @@
     {
       "name": "feed_bookmark_empty_all",
       "value": "No reading positions yet. Open a profile, tap “…”, then “Remember this position”."
+    },
+    {
+      "name": "search_scan_empty",
+      "value": "This account is not covered by X search, so its profile is scanned directly. Scroll up to keep searching older posts."
     }
   ]
 }

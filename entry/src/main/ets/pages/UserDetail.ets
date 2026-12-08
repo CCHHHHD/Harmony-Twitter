@@ -1605,6 +1605,7 @@ export struct UserDetail {
 
   @Builder
   private NavigationButtons(): void {
+    Stack({ alignContent: Alignment.TopStart }) {
       Row({ space: 4 }) {
         this.IconButton($r('sys.symbol.arrow_left'), $r('app.string.common_back'), (): void => this.back())
         Column({ space: 1 }) {
@@ -1639,9 +1640,9 @@ export struct UserDetail {
               if (!ProfileHeaderMotion.sameAnchor(this.titleActionsAnchor, anchor)) { this.titleActionsAnchor = anchor; }
             })
         } else {
-        this.GrokButton()
-        this.IconButton($r('sys.symbol.magnifyingglass'), $r('app.string.profile_search'),
-          (): void => { this.searchOpen = true; })
+          this.GrokButton()
+          this.IconButton($r('sys.symbol.magnifyingglass'), $r('app.string.profile_search'),
+            (): void => { this.searchOpen = true; })
         }
         Stack() {
           this.IconButton($r('sys.symbol.ellipsis_circle'), $r('app.string.profile_more'),
@@ -1651,12 +1652,21 @@ export struct UserDetail {
         .bindMenu(this.profileMenuOpen, this.profileMenuItems(), {
           onDisappear: (): void => { this.profileMenuOpen = false; }
         })
+      }
+      .width('100%').height(60).padding({ left: 8, right: 8 }).clip(false)
+
+      // One bindSheet per node: stacking several on the same node leaves only
+      // the last one bound, which silently kills the other sheets. Kept out of
+      // the Row so the zero-sized hosts do not add gaps between the buttons.
+      Column().width(0).height(0)
         .bindSheet($$this.listPickerOpen, this.ListPickerSheet(), sheetMaterialOptions({
           height: SheetSize.LARGE, showClose: true, backgroundColor: pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface)
         }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.sheetCompactWindow))
+      Column().width(0).height(0)
         .bindSheet($$this.searchOpen, this.ProfileSearchSheet(), sheetMaterialOptions({
           height: SheetSize.MEDIUM, showClose: true, backgroundColor: pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface)
         }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.sheetCompactWindow))
+      Column().width(0).height(0)
         .bindSheet($$this.readBookmarksOpen, this.ReadBookmarksSheet(), sheetMaterialOptions({
           height: SheetSize.MEDIUM,
           detents: [SheetSize.MEDIUM, SheetSize.LARGE],
@@ -1664,8 +1674,8 @@ export struct UserDetail {
           backgroundColor: pageSurfaceColor(this.themeDisplayMode, this.themeDarkSurface),
           onDisappear: (): void => { this.readBookmarksOpen = false; }
         }, this.sheetMaterialEnabled, this.sheetMaterialLevel, this.sheetWindowBreakpoint, this.sheetCompactWindow))
-      }
-      .width('100%').height(60).padding({ left: 8, right: 8 }).clip(false)
+    }
+    .width('100%').height(60)
   }
 
   @Builder
