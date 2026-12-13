@@ -13303,6 +13303,22 @@
     {
       "name": "profile_rate_verify_open_app_hint",
       "value": "請自行開啟 X 官方 App 完成帳號驗證，然後返回本應用程式重試（X 不支援在網頁中驗證）。"
+    },
+    {
+      "name": "animated_save_format_title",
+      "value": "選擇儲存格式"
+    },
+    {
+      "name": "animated_save_gif",
+      "value": "GIF 動圖（相容性好）"
+    },
+    {
+      "name": "animated_save_mp4",
+      "value": "MP4 影片（畫質最佳）"
+    },
+    {
+      "name": "animated_save_png",
+      "value": "PNG 動圖（真彩，相容性弱）"
     }
   ]
 }

@@ -72,12 +72,14 @@ import { common } from '@kit.AbilityKit';
 import promptAction from '@ohos.promptAction';
 import hilog from '@ohos.hilog';
 import {
+  AnimatedSaveFormat,
   MEDIA_DOWNLOAD_CANCELED,
   MEDIA_DOWNLOAD_FAILED,
   MEDIA_DOWNLOAD_SAVED_AS_VIDEO,
   MEDIA_DOWNLOAD_SUCCESS,
   mediaDownloadService
 } from '../services/MediaDownloadService';
+import { chooseAnimatedSaveFormat } from '../services/AnimatedSaveFormatChoice';
 import { proxyDownloadService } from '../services/ProxyDownloadService';
 import {
   PhotoRequest,
@@ -5903,7 +5905,9 @@ export struct PostMedia {
     });
   }
 
-  private saveGifToGallery(media: MediaAttachment): void {
+  // Keep the default GIF path for callers that pass no format; the context
+  // menu asks the reader to pick GIF / MP4 / PNG first.
+  private saveGifToGallery(media: MediaAttachment, format: AnimatedSaveFormat = AnimatedSaveFormat.GIF): void {
     if (this.gifActionBusy) {
       return;
     }
@@ -5934,7 +5938,14 @@ export struct PostMedia {
       return;
     }
     mediaDownloadService.downloadAnimatedGif(context, url, media.id, media.durationMs ?? 0,
-      media.width, media.height, onResult);
+      media.width, media.height, onResult, format);
+  }
+
+  private async saveGifWithFormatChoice(media: MediaAttachment): Promise<void> {
+    if (this.gifActionBusy) { return; }
+    const format: AnimatedSaveFormat | null = await chooseAnimatedSaveFormat(this.getUIContext());
+    if (format === null) { return; }
+    this.saveGifToGallery(media, format);
   }
 
   private async shareGif(media: MediaAttachment): Promise<void> {
@@ -5981,14 +5992,8 @@ export struct PostMedia {
         symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.download')),
         content: $r('app.string.gif_action_save')
       }).onClick((): void => {
-        this.saveGifToGallery(media);
+        void this.saveGifWithFormatChoice(media);
       });
-      if (gifVideoDownloadUrl(media).length > 0) {
-        MenuItem({
-          symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.video')),
-          content: $r('app.string.gif_action_save_video')
-        }).onClick((): void => { this.saveGifAsVideo(media); });
-      }
       MenuItem({
         symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.share')),
         content: $r('app.string.gif_action_share')

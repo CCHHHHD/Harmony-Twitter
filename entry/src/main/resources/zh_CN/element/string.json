@@ -13303,6 +13303,22 @@
     {
       "name": "profile_rate_verify_open_app_hint",
       "value": "请自行打开 X 官方 App 完成账号验证，然后返回本应用重试（X 不支持在网页中验证）。"
+    },
+    {
+      "name": "animated_save_format_title",
+      "value": "选择保存格式"
+    },
+    {
+      "name": "animated_save_gif",
+      "value": "GIF 动图（兼容性好）"
+    },
+    {
+      "name": "animated_save_mp4",
+      "value": "MP4 视频（画质最佳）"
+    },
+    {
+      "name": "animated_save_png",
+      "value": "PNG 动图（真彩，兼容性弱）"
     }
   ]
 }

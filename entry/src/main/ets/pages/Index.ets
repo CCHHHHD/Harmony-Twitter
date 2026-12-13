@@ -10045,19 +10045,6 @@ struct Index {
     })
     RootRefreshIndicator({ topInset: this.homeContentTopInset(), pullOffset: this.homeRefreshPullOffset,
       refreshing: this.refreshing, phoneLayout: !this.isDesktopLayout() })
-      // The feed scrolls through the system safe area (expandSafeArea on the
-      // root Navigation), so posts would otherwise pass right under the
-      // time/battery/VPN row and look clipped. Paint an opaque strip exactly
-      // over the status bar to keep the feed text clear of the status icons,
-      // matching the plain background of pages that already look correct.
-      // Skip it on desktop layouts and while a viewer has hidden the bar.
-      if (!this.isDesktopLayout() && !this.statusBarHidden && this.statusBarHeight > 0) {
-        Column()
-          .width('100%')
-          .height(this.statusBarHeight)
-          .backgroundColor(pageCanvasColor(this.displayMode, this.darkSurface, this.pageBackgroundValue))
-          .hitTestBehavior(HitTestMode.Transparent)
-      }
     }.width('100%').height('100%')
   }
 

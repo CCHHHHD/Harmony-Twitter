@@ -13303,6 +13303,22 @@
     {
       "name": "profile_rate_verify_open_app_hint",
       "value": "Open the official X app on your device to verify your account, then return here and retry (X does not support verification in a web browser)."
+    },
+    {
+      "name": "animated_save_format_title",
+      "value": "Choose a save format"
+    },
+    {
+      "name": "animated_save_gif",
+      "value": "GIF animation (best compatibility)"
+    },
+    {
+      "name": "animated_save_mp4",
+      "value": "MP4 video (best quality)"
+    },
+    {
+      "name": "animated_save_png",
+      "value": "PNG animation (true color, limited compatibility)"
     }
   ]
 }

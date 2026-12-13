@@ -41,8 +41,9 @@ import { ResponsiveLayout } from '../utils/ResponsiveLayout';
 import { MediaViewerPostActions } from '../components/MediaViewerPostActions';
 import { PostDetail } from './PostDetail';
 import type { MediaAttachment, Tweet } from '../models/Tweet';
-import { mediaDownloadService, MEDIA_DOWNLOAD_SUCCESS, MEDIA_DOWNLOAD_CANCELED,
+import { mediaDownloadService, AnimatedSaveFormat, MEDIA_DOWNLOAD_SUCCESS, MEDIA_DOWNLOAD_CANCELED,
   MEDIA_DOWNLOAD_SAVED_AS_VIDEO } from '../services/MediaDownloadService';
+import { chooseAnimatedSaveFormat } from '../services/AnimatedSaveFormatChoice';
 import { photoStitchService } from '../services/PhotoStitchService';
 import promptAction from '@ohos.promptAction';
 import { openExternalLink, requestSearch } from '../utils/PostEntities';
@@ -1633,7 +1634,8 @@ export struct PhotoViewer {
     }
   }
 
-  private async downloadPhotos(all: boolean, fromSaveButton: boolean = false): Promise<void> {
+  private async downloadPhotos(all: boolean, fromSaveButton: boolean = false,
+    format: AnimatedSaveFormat = AnimatedSaveFormat.GIF): Promise<void> {
     if (this.downloading || this.items.length === 0) { return; }
     const urls: string[] = all ? this.originalUrls() : [this.currentOriginalUrl()];
     const mediaId: string = this.tweet === null ? 'photo' : this.tweet.id;
@@ -1669,7 +1671,7 @@ export struct PhotoViewer {
         for (let i: number = 0; i < items.length; i++) {
           if (items[i].animation === null) { continue; }
           result = await new Promise<number>((resolve): void => {
-            this.downloadItem(context, items[i], mediaId + '-' + i.toString(), false, resolve);
+            this.downloadItem(context, items[i], mediaId + '-' + i.toString(), false, resolve, format);
           });
           if (result !== MEDIA_DOWNLOAD_SUCCESS) { break; }
         }
@@ -1678,18 +1680,19 @@ export struct PhotoViewer {
     } else if (all) {
       mediaDownloadService.downloadImages(context, urls, mediaId, completed);
     } else {
-      this.downloadItem(context, this.items[this.current], mediaId + '-' + this.current, fromSaveButton, completed);
+      this.downloadItem(context, this.items[this.current], mediaId + '-' + this.current, fromSaveButton, completed, format);
     }
   }
 
   private downloadItem(context: common.UIAbilityContext, item: PhotoViewerPhoto, mediaId: string,
-    fromSaveButton: boolean, completed: (result: number) => void): void {
+    fromSaveButton: boolean, completed: (result: number) => void,
+    format: AnimatedSaveFormat = AnimatedSaveFormat.GIF): void {
     const animation: MediaAttachment | null = item.animation ?? null;
     const lower: string = item.originalUrl.toLowerCase();
     const gifImage: boolean = lower.split('?')[0].split('#')[0].endsWith('.gif') || lower.indexOf('format=gif') >= 0;
     if (animation !== null && !gifImage) {
       mediaDownloadService.downloadAnimatedGif(context, item.originalUrl, mediaId,
-        animation.durationMs ?? 0, item.width, item.height, completed);
+        animation.durationMs ?? 0, item.width, item.height, completed, format);
     } else if (fromSaveButton) {
       void mediaDownloadService.downloadPhotoWithSaveButton(context, item.originalUrl, mediaId, completed);
     } else {
@@ -1701,6 +1704,16 @@ export struct PhotoViewer {
     const item: PhotoViewerPhoto | undefined = this.items[this.current];
     const animation: MediaAttachment | null = item?.animation ?? null;
     return item !== undefined && animation !== null ? gifVideoDownloadUrl(animation, item.originalUrl) : '';
+  }
+
+  // Let the reader pick GIF / MP4 / PNG for the current animation. GIF is the
+  // first (default) entry; MP4 keeps the untouched original; PNG is a true-color
+  // APNG whose playback support varies by gallery app.
+  private async saveCurrentGifWithFormatChoice(): Promise<void> {
+    if (this.downloading) { return; }
+    const format: AnimatedSaveFormat | null = await chooseAnimatedSaveFormat(this.getUIContext());
+    if (format === null) { return; }
+    await this.downloadPhotos(false, false, format);
   }
 
   private downloadGifAsVideo(): void {
@@ -1845,11 +1858,11 @@ export struct PhotoViewer {
             .fontColor($r('app.color.text_secondary')).padding(20)
         }
         // An animated GIF must offer the same primary save action as a still
-        // image. downloadPhotos() transcodes MP4-backed GIFs into a real .gif
-        // and downloads true .gif sources unchanged.
+        // image. Tapping it offers GIF / MP4 / PNG so the reader can trade off
+        // compatibility against the untouched original quality.
         if (this.currentAnimation() !== null && this.menuVisible('photo.save')) {
           this.MoreRow($r('sys.symbol.download'), $r('app.string.gif_action_save'), !this.downloading,
-            (): void => { void this.downloadPhotos(false); })
+            (): void => { void this.saveCurrentGifWithFormatChoice(); })
         }
         // A single photo must offer "save image" in the long-press sheet too;
         // otherwise the intuitive save entry only exists for multi-image posts.
@@ -1883,10 +1896,6 @@ export struct PhotoViewer {
               }
             })
           }
-        }
-        if (this.currentGifVideoUrl().length > 0) {
-          this.MoreRow($r('sys.symbol.video'), $r('app.string.gif_action_save_video'), !this.downloading,
-            (): void => { this.downloadGifAsVideo(); })
         }
         if (this.items.length > 1) {
           if (this.menuVisible('photo.save_all')) {

@@ -8,6 +8,7 @@ import hilog from '@ohos.hilog';
 import { downloadLocationStore, LocalFileSaveResult, MediaSaveMethod } from './DownloadLocationStore';
 import { SecureMediaSaveRequest, secureMediaSaveController } from './SecureMediaSaveController';
 import { gifTranscoder } from './GifTranscoder';
+import { apngTranscoder } from './ApngTranscoder';
 import {
   DownloadTask,
   DownloadTaskReadyCallback,
@@ -26,6 +27,15 @@ export const MEDIA_DOWNLOAD_CANCELED: number = 2;
 export const MEDIA_DOWNLOAD_SAVED_AS_VIDEO: number = 3;
 
 export type MediaDownloadCallback = (result: number) => void;
+
+// Save format chosen by the reader for an X animation. GIF stays the default
+// (best compatibility); MP4 is the untouched original (best quality, a video);
+// PNG is a true-color APNG animation (compatibility varies by gallery app).
+export enum AnimatedSaveFormat {
+  GIF = 0,
+  MP4 = 1,
+  PNG = 2
+}
 
 class DownloadedMediaFile {
   taskId: string = '';
@@ -178,32 +188,33 @@ export class MediaDownloadService {
     }
   }
 
-  // An animated GIF is fetched as the MP4 rendition X publishes, then re-encoded
-  // into a real GIF file so the saved item is an animation, not a video.
+  // An X animation is published as an MP4 rendition. The reader picks how to
+  // save it: GIF (default, best compatibility), MP4 (untouched original, best
+  // quality), or PNG (true-color APNG animation, compatibility varies).
   downloadAnimatedGif(context: common.UIAbilityContext, url: string, mediaId: string,
     durationMs: number, sourceWidth: number, sourceHeight: number,
-    callback: MediaDownloadCallback): void {
+    callback: MediaDownloadCallback, format: AnimatedSaveFormat = AnimatedSaveFormat.GIF): void {
     if (downloadLocationStore.useDownloads(context)) {
       downloadLocationStore.prepare(context).then((ready: boolean): void => {
         if (ready) {
-          this.startAnimatedGifDownload(context, url, mediaId, durationMs, sourceWidth, sourceHeight, callback);
+          this.startAnimatedGifDownload(context, url, mediaId, durationMs, sourceWidth, sourceHeight, callback, format);
         } else { callback(MEDIA_DOWNLOAD_CANCELED); }
       }).catch((): void => { callback(MEDIA_DOWNLOAD_FAILED); });
       return;
     }
-    this.startAnimatedGifDownload(context, url, mediaId, durationMs, sourceWidth, sourceHeight, callback);
+    this.startAnimatedGifDownload(context, url, mediaId, durationMs, sourceWidth, sourceHeight, callback, format);
   }
 
   private startAnimatedGifDownload(context: common.UIAbilityContext, url: string, mediaId: string,
     durationMs: number, sourceWidth: number, sourceHeight: number,
-    callback: MediaDownloadCallback): void {
+    callback: MediaDownloadCallback, format: AnimatedSaveFormat): void {
     if (url.length === 0) {
       callback(MEDIA_DOWNLOAD_FAILED);
       return;
     }
     if (url.startsWith('file://')) {
       const localPath: string = new fileUri.FileUri(url).path;
-      this.encodeAnimatedGif(context, localPath, mediaId, durationMs, sourceWidth, sourceHeight, callback);
+      this.encodeAnimatedGif(context, localPath, mediaId, durationMs, sourceWidth, sourceHeight, callback, null, format);
       return;
     }
     const onReady: DownloadTaskReadyCallback = (taskId: string, ready: boolean): void => {
@@ -226,7 +237,7 @@ export class MediaDownloadService {
             downloadManager.leaveReadyToSave(taskId, context);
           }
           callback(result);
-        }, task);
+        }, task, format);
     };
     const taskId: string = downloadManager.enqueue(context, url, mediaId, false, onReady);
     if (taskId.length === 0) {
@@ -234,29 +245,41 @@ export class MediaDownloadService {
     }
   }
 
-  // Falling back to the MP4 keeps a failed encode from leaving the reader with
-  // nothing, and says so through MEDIA_DOWNLOAD_SAVED_AS_VIDEO.
+  // Dispatch to the reader's chosen format. GIF/PNG re-encode the sampled
+  // frames (256-color GIF or true-color APNG); MP4 copies X's original file
+  // byte-for-byte. Any encode failure falls back to the MP4 so the reader is
+  // never left with nothing, reported through MEDIA_DOWNLOAD_SAVED_AS_VIDEO.
   private encodeAnimatedGif(context: common.UIAbilityContext, sourcePath: string, title: string,
     durationMs: number, sourceWidth: number, sourceHeight: number, callback: MediaDownloadCallback,
-    task: DownloadTask | null = null): void {
-    const extension: string = task === null ? 'mp4' : task.extension;
+    task: DownloadTask | null = null, format: AnimatedSaveFormat = AnimatedSaveFormat.GIF): void {
     const cacheName: string = Date.now().toString();
-    gifTranscoder.transcode(context, sourcePath, cacheName, durationMs, sourceWidth, sourceHeight)
-      .then(async (gifPath: string): Promise<void> => {
-        let result: number = MEDIA_DOWNLOAD_FAILED;
-        try {
-          result = await this.copyToDestination(context, gifPath, title, 'gif', false);
-        } finally {
-          await fileIo.unlink(gifPath).catch((): void => {});
-        }
-        callback(result);
-      })
-      .catch(async (error: BusinessError): Promise<void> => {
-        hilog.warn(DOMAIN, TAG, 'GIF encode failed code=%{public}d', error.code);
-        const fallback: number = await this.copyToDestination(context, sourcePath, title, extension, true)
-          .catch((): number => MEDIA_DOWNLOAD_FAILED);
-        callback(fallback === MEDIA_DOWNLOAD_SUCCESS ? MEDIA_DOWNLOAD_SAVED_AS_VIDEO : fallback);
-      });
+    if (format === AnimatedSaveFormat.MP4) {
+      this.copyToDestination(context, sourcePath, title, 'mp4', true)
+        .then((result: number): void => { callback(result); })
+        .catch((error: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, 'Animation copy failed code=%{public}d', error.code);
+          callback(MEDIA_DOWNLOAD_FAILED);
+        });
+      return;
+    }
+    const encode: Promise<string> = format === AnimatedSaveFormat.PNG
+      ? apngTranscoder.transcode(context, sourcePath, cacheName, durationMs, sourceWidth, sourceHeight)
+      : gifTranscoder.transcode(context, sourcePath, cacheName, durationMs, sourceWidth, sourceHeight);
+    const extension: string = format === AnimatedSaveFormat.PNG ? 'png' : 'gif';
+    encode.then(async (encodedPath: string): Promise<void> => {
+      let result: number = MEDIA_DOWNLOAD_FAILED;
+      try {
+        result = await this.copyToDestination(context, encodedPath, title, extension, false);
+      } finally {
+        await fileIo.unlink(encodedPath).catch((): void => {});
+      }
+      callback(result);
+    }).catch(async (error: BusinessError): Promise<void> => {
+      hilog.warn(DOMAIN, TAG, 'Animation encode failed code=%{public}d', error.code);
+      const fallback: number = await this.copyToDestination(context, sourcePath, title, 'mp4', true)
+        .catch((): number => MEDIA_DOWNLOAD_FAILED);
+      callback(fallback === MEDIA_DOWNLOAD_SUCCESS ? MEDIA_DOWNLOAD_SAVED_AS_VIDEO : fallback);
+    });
   }
 
   saveTask(context: common.UIAbilityContext, taskId: string, callback: MediaDownloadCallback,
