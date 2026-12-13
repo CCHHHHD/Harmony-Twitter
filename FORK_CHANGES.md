@@ -57,10 +57,14 @@
 - 修复个人空间带日期搜索后，下一次输入被拼成 `新关键词 from:… since:…` 的筛选条件残留：单独句柄不再继承 chip，其余输入仍按原逻辑合并（1.1.1）。
 - 修复 `from:` 查询被上游拒绝时不再走主页扫描兜底：现在空结果与请求失败都会扫描主页时间线，并按真实 HTTP 状态区分「被拒」与「无结果」（1.1.1）。
 - 修复个人主页三个 `bindSheet` 挂在同一节点、只保留最后一个导致搜索/列表面板点不开的问题，改为各自独立的零尺寸宿主（1.1.1）。
+- GIF 保存采样参数提高：140ms/帧、320×480、最多 72 帧 → 100ms/帧、480×854、最多 120 帧，保存画质提升（1.1.2）。
+- MP4-backed GIF 长按走 `SurfaceVideoPlayer`，此前未接 `onMenuRequest` 导致查看时长按无菜单；已接入普通图片同款菜单并补「保存 GIF」入口（1.1.2）。
+- 信息流列表 `expandSafeArea` 到顶部导致滚动内容穿透状态栏文字，首页顶部加同色不透明遮罩；图片查看器 `onShown`/`onWillHide` 通过 `setWindowSystemBarEnable` 隐藏/恢复状态栏（1.1.2）。
+- 限流区分账号验证型与等待型：`XPrivateResult` 新增 `needsAccountVerification`/`isThrottleWait`，`ProfileActivityPage` 增 `needsVerify` 标志；验证引导由打开 X 网页改为提示自行打开官方 App（1.1.2）。
 
 ## 6. 版本与身份
 
-- 版本号现为 `1.1.1`（构建号 62），初始独立版本为 `1.0.0`（构建号 50），来源说明标注为基于 HarmonyX v3.9.0 二次开发。
+- 版本号现为 `1.1.2`（构建号 63），初始独立版本为 `1.0.0`（构建号 50），来源说明标注为基于 HarmonyX v3.9.0 二次开发。
 - 包名为 `com.harmony.twitter`，开发者署名为「原开发者 haohaoai0 / Harmony Twitter 二次开发」。同源项目使用 `com.harmony.x`，本项目避开以免冲突。
 - 下载、通知、后台播放等 ability 拉起时的包名改为运行时读取，两个构建变体各自解析自己的包名。
 - 项目主页、发行页与反馈链接统一指向 `CCHHHHD/Harmony-Twitter`。

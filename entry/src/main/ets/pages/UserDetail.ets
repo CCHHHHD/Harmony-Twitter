@@ -754,6 +754,12 @@ export struct UserDetail {
     return this.activityPages[this.activitySource(tab)].rateLimited;
   }
 
+  // True when the current throttle needs the user to verify their account in
+  // the official X app, rather than simply waiting out a rate limit.
+  private currentTabNeedsVerify(tab: number): boolean {
+    return this.activityPages[this.activitySource(tab)].needsVerify;
+  }
+
   private retryTab(tab: number): void {
     const source: number = this.activitySource(tab);
     this.loadProfilePage(source, this.activityPages[source].posts.length === 0);
@@ -767,10 +773,10 @@ export struct UserDetail {
   // HTTP 429 or hidden inside an HTTP 200 GraphQL error payload.
   private isRateLimited(result: XPrivateResult | null): boolean {
     if (result === null) { return false; }
-    const text: string = result.errorText.toLowerCase();
-    return result.status === 429 || result.isWriteLimit() ||
-      text.indexOf('rate limit') >= 0 || text.indexOf('daily limit') >= 0 ||
-      text.indexOf('to protect our users') >= 0 || text.indexOf('(344)') >= 0;
+    // Both throttle kinds count: the account-verification challenge and the
+    // plain wait-out rate limit. Classifying a verification challenge as a
+    // generic load failure would hide the "open the official app" guidance.
+    return result.needsAccountVerification() || result.isThrottleWait();
   }
 
   private async loadProfilePage(tab: number, replace: boolean, manual: boolean = true): Promise<void> {
@@ -799,6 +805,7 @@ export struct UserDetail {
     state.loading = true;
     state.status = '';
     state.rateLimited = false;
+    state.needsVerify = false;
     if (replace) { state.autoStopped = false; }
     this.notifyActivityChanged();
     let page: TweetPage | null = null;
@@ -848,11 +855,17 @@ export struct UserDetail {
     if (page === null) {
       const limited: boolean = this.isRateLimited(result);
       state.rateLimited = limited;
+      // Split the two throttle kinds so the footer can give accurate guidance:
+      // an account verification challenge needs the official app, while a plain
+      // rate limit only needs a short wait.
+      state.needsVerify = result !== null && result.needsAccountVerification();
       // A throttle is not a network glitch: freeze auto paging so we do not
       // keep hammering the endpoint, and tell the reader what happened.
       if (limited) {
         state.autoStopped = true;
-        state.status = this.text($r('app.string.profile_rate_limited'));
+        state.status = state.needsVerify ?
+          this.text($r('app.string.profile_rate_verify_required')) :
+          this.text($r('app.string.profile_rate_limited'));
       } else {
         state.status = this.text($r('app.string.profile_load_failed')) +
           (result !== null && result.status > 0 ? ' · HTTP ' + result.status : '');
@@ -2126,10 +2139,13 @@ export struct UserDetail {
         } else if (this.currentTabStatus(tab).length > 0) {
           Text(this.currentTabStatus(tab)).fontFamily(this.appFontFamily).fontSize(14).fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent)).textAlign(TextAlign.Center)
           // A throttle is an account/IP signal from X, not a broken request.
-          // Offer the verification page and make clear that waiting also works.
-          if (this.currentTabRateLimited(tab)) {
-            Button($r('app.string.profile_rate_limit_verify')).backgroundColor(Color.Transparent).fontColor(this.accentColor)
-              .onClick((): void => this.openWeb('https://x.com', this.text($r('app.string.profile_rate_limit_verify'))))
+          // X cannot complete verification in a browser, so never offer a web
+          // link here. For an account challenge, tell the reader to open the
+          // official app themselves; a plain rate limit only needs a wait.
+          if (this.currentTabRateLimited(tab) && this.currentTabNeedsVerify(tab)) {
+            Text($r('app.string.profile_rate_verify_open_app_hint')).fontFamily(this.appFontFamily)
+              .fontSize(13).fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+              .textAlign(TextAlign.Center).width('100%')
           }
           Button($r('app.string.profile_retry')).backgroundColor(Color.Transparent).fontColor(this.accentColor)
             .onClick((): void => this.retryTab(tab))

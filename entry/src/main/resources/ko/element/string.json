@@ -13167,6 +13167,18 @@
     {
       "name": "compose_publish_background",
       "value": "백그라운드로 게시 중입니다. 나가도 됩니다"
+    },
+    {
+      "name": "profile_rate_limited",
+      "value": "요청이 너무 많습니다. X에서 일시적으로 제한했습니다. 잠시 후 다시 시도하세요."
+    },
+    {
+      "name": "profile_rate_verify_required",
+      "value": "계속 보려면 이 계정의 인증이 필요합니다."
+    },
+    {
+      "name": "profile_rate_verify_open_app_hint",
+      "value": "기기의 공식 X 앱을 열어 계정을 인증한 뒤 돌아와 다시 시도하세요(X는 웹 브라우저 인증을 지원하지 않습니다)."
     }
   ]
 }

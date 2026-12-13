@@ -13190,7 +13190,7 @@
     },
     {
       "name": "profile_rate_limited",
-      "value": "加载过于频繁，X 已临时限制此账号的访问。请打开 X 官方 App 完成人机验证，或等待限制自动解除后重试。"
+      "value": "加载过于频繁，X 已临时限流。请稍等片刻后重试。"
     },
     {
       "name": "profile_rate_limit_verify",
@@ -13295,6 +13295,14 @@
     {
       "name": "search_scan_empty",
       "value": "This account is not covered by X search, so its profile is scanned directly. Scroll up to keep searching older posts."
+    },
+    {
+      "name": "profile_rate_verify_required",
+      "value": "此账号需要完成验证后才能继续浏览。"
+    },
+    {
+      "name": "profile_rate_verify_open_app_hint",
+      "value": "请自行打开 X 官方 App 完成账号验证，然后返回本应用重试（X 不支持在网页中验证）。"
     }
   ]
 }

@@ -9,12 +9,14 @@ import hilog from '@ohos.hilog';
 const DOMAIN: number = 0xFF00;
 const TAG: string = 'HarmonyX-Gif';
 
-// Sampling stays coarse and bounded: the encoder holds every frame in memory at
-// once, and the reader waits for the file to be produced.
-const GIF_FRAME_INTERVAL_MS: number = 140;
-const GIF_MAX_FRAMES: number = 72;
-const GIF_MAX_WIDTH: number = 320;
-const GIF_MAX_HEIGHT: number = 480;
+// Sampling stays bounded because the encoder holds every frame in memory at
+// once, but the caps are generous enough to keep saved GIFs sharp and smooth:
+// ~10 fps at up to 480x854 (9:16). Typical short clips sample far fewer frames
+// than the cap; the cap only guards against very long animations.
+const GIF_FRAME_INTERVAL_MS: number = 100;
+const GIF_MAX_FRAMES: number = 120;
+const GIF_MAX_WIDTH: number = 480;
+const GIF_MAX_HEIGHT: number = 854;
 const GIF_MIN_FRAMES: number = 2;
 // GIF delays are expressed in hundredths of a second.
 const GIF_DELAY_UNIT_MS: number = 10;

@@ -13167,6 +13167,18 @@
     {
       "name": "compose_publish_background",
       "value": "バックグラウンドで投稿中です。閉じても大丈夫です"
+    },
+    {
+      "name": "profile_rate_limited",
+      "value": "リクエストが多すぎます。X により一時的に制限されました。しばらく待ってから再試行してください。"
+    },
+    {
+      "name": "profile_rate_verify_required",
+      "value": "閲覧を続けるには、このアカウントの認証が必要です。"
+    },
+    {
+      "name": "profile_rate_verify_open_app_hint",
+      "value": "端末の公式 X アプリを開いてアカウントを認証し、戻って再試行してください（X は Web ブラウザーでの認証に対応していません）。"
     }
   ]
 }

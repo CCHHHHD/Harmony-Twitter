@@ -54,6 +54,7 @@ import { image } from '@kit.ImageKit';
 import { proxyImageResolver } from '../services/ProxyImageResolver';
 import { proxyStore } from '../services/ProxyStore';
 import { setChatWindowPrivacy } from '../utils/ChatWindowPrivacy';
+import { setViewerStatusBar } from '../utils/ViewerStatusBar';
 import { backgroundImageStore } from '../services/BackgroundImageStore';
 import {
   PhotoViewerPhoto,
@@ -613,7 +614,11 @@ struct ZoomablePhoto {
         } else {
           SurfaceVideoPlayer({ media: this.gifMedia, manualStart: true, playbackEnabled: this.playbackEnabled,
             fillVideoViewport: true, containVideo: true, immersiveVideo: true,
-            videoViewportHeight: this.viewportHeight, onViewerSurfaceReady: this.onImageReady })
+            videoViewportHeight: this.viewportHeight, onViewerSurfaceReady: this.onImageReady,
+            // MP4-backed GIFs play through this surface, whose long-press gesture
+            // is handled internally. Forward it to the same menu a still image
+            // opens so a GIF long-press offers save/actions like any photo.
+            onMenuRequest: (): void => this.onLongPress(this.url) })
         }
       } else if (this.sharedPhoto !== null) {
         ContentSlot(this.sharedPhoto.pageContent)
@@ -792,6 +797,9 @@ export struct PhotoViewer {
     this.ocrRequestId += 1;
     this.subjectRequestId += 1;
     this.releaseSubjectPixelMap();
+    // Safety net: always restore the system status bar when the viewer dies,
+    // even if the destination's onWillHide was skipped (e.g. ability teardown).
+    setViewerStatusBar(this.getUIContext().getHostContext() as common.UIAbilityContext, false);
   }
 
   private inputBack(): boolean {
@@ -1829,11 +1837,19 @@ export struct PhotoViewer {
         if (!(this.currentAnimation() === null &&
           (['photo.background', 'photo.original', 'photo.ocr', 'photo.subject'].some((id: string): boolean => this.menuVisible(id)) ||
             (this.items.length === 1 && this.menuVisible('photo.save')))) &&
+          !(this.currentAnimation() !== null && this.menuVisible('photo.save')) &&
           !(this.tweet !== null && (this.menuVisible('photo.post') || this.menuVisible('photo.report'))) &&
           !(this.items.length > 1 && this.menuVisible('photo.save_all')) &&
           !(this.canStitch() && this.menuVisible('photo.stitch'))) {
           Text($r('app.string.settings_menu_empty')).fontFamily(this.appFontFamily)
             .fontColor($r('app.color.text_secondary')).padding(20)
+        }
+        // An animated GIF must offer the same primary save action as a still
+        // image. downloadPhotos() transcodes MP4-backed GIFs into a real .gif
+        // and downloads true .gif sources unchanged.
+        if (this.currentAnimation() !== null && this.menuVisible('photo.save')) {
+          this.MoreRow($r('sys.symbol.download'), $r('app.string.gif_action_save'), !this.downloading,
+            (): void => { void this.downloadPhotos(false); })
         }
         // A single photo must offer "save image" in the long-press sheet too;
         // otherwise the intuitive save entry only exists for multi-image posts.
@@ -2130,10 +2146,16 @@ export struct PhotoViewer {
       LayoutSafeAreaEdge.START, LayoutSafeAreaEdge.END])
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM, SafeAreaEdge.START, SafeAreaEdge.END])
     .onShown((): void => {
-      if (this.screenBlocked) { setChatWindowPrivacy(this.getUIContext().getHostContext() as common.UIAbilityContext, true); }
+      const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      // Immersive viewing: hide the top status-bar icons so they never overlap
+      // the photo, while keeping the bottom navigation indicator usable.
+      setViewerStatusBar(ctx, true);
+      if (this.screenBlocked) { setChatWindowPrivacy(ctx, true); }
     })
     .onWillHide((): void => {
-      if (this.screenBlocked) { setChatWindowPrivacy(this.getUIContext().getHostContext() as common.UIAbilityContext, false); }
+      const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      setViewerStatusBar(ctx, false);
+      if (this.screenBlocked) { setChatWindowPrivacy(ctx, false); }
     })
     .onBackPressed((): boolean => this.inputBack())
     .onKeyEvent((event: KeyEvent): boolean => backInputKey(event, (): void => { this.inputBack(); }))

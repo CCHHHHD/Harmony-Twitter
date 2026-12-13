@@ -13190,7 +13190,7 @@
     },
     {
       "name": "profile_rate_limited",
-      "value": "Too many requests. X has temporarily limited access for this account. Verify in the official X app, or wait for the limit to expire before retrying."
+      "value": "Too many requests. X has temporarily rate-limited access. Please wait a moment and retry."
     },
     {
       "name": "profile_rate_limit_verify",
@@ -13295,6 +13295,14 @@
     {
       "name": "search_scan_empty",
       "value": "This account is not covered by X search, so its profile is scanned directly. Scroll up to keep searching older posts."
+    },
+    {
+      "name": "profile_rate_verify_required",
+      "value": "This account must be verified before browsing can continue."
+    },
+    {
+      "name": "profile_rate_verify_open_app_hint",
+      "value": "Open the official X app on your device to verify your account, then return here and retry (X does not support verification in a web browser)."
     }
   ]
 }

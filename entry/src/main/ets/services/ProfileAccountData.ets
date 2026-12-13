@@ -11,6 +11,10 @@ export class ProfileActivityPage {
   // offers an explicit "load more" button instead.
   autoStopped: boolean = false;
   rateLimited: boolean = false;
+  // Distinguishes the two throttle kinds: true when X requires an in-app
+  // account verification before reads resume, false for a plain wait-out
+  // throttle. Drives a different footer hint for each case.
+  needsVerify: boolean = false;
   lastLoadAt: number = 0;
 }
 

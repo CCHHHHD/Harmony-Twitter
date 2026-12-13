@@ -90,6 +90,34 @@ export class XPrivateResult {
       this.errorText.indexOf('daily limit') >= 0 ||
       this.errorText.indexOf('rate limit') >= 0;
   }
+
+  // X refuses a read for two different reasons that need different guidance:
+  //  (a) the account must be verified in the official app before reads resume;
+  //  (b) a plain throttle that clears by itself after a short wait.
+  // Verification wins when both signals appear: waiting alone never unlocks an
+  // account whose auth was challenged. Kept here so every caller classifies a
+  // result the same way.
+  needsAccountVerification(): boolean {
+    const t: string = this.errorText.toLowerCase();
+    return t.indexOf('could not authenticate') >= 0 ||
+      t.indexOf('not authorized') >= 0 ||
+      t.indexOf('temporarily locked') >= 0 ||
+      t.indexOf('account is suspended') >= 0 ||
+      t.indexOf('user is suspended') >= 0 ||
+      t.indexOf('login verification') >= 0 ||
+      t.indexOf('unusual activity') >= 0;
+  }
+
+  // A throttle that resolves on its own after the retry window: HTTP 429 or a
+  // rate/daily-limit signal on an HTTP 200 GraphQL payload.
+  isThrottleWait(): boolean {
+    const t: string = this.errorText.toLowerCase();
+    return this.status === 429 || this.isWriteLimit() ||
+      t.indexOf('rate limit') >= 0 || t.indexOf('daily limit') >= 0 ||
+      t.indexOf('(344)') >= 0 ||
+      t.indexOf('rate_limit_exceeded') >= 0 ||
+      t.indexOf('to protect our users') >= 0;
+  }
 }
 
 export const SENSITIVE_TIMELINE_QUERY: string = 'filter:sensitive';

@@ -13167,6 +13167,18 @@
     {
       "name": "compose_publish_background",
       "value": "Sedang menyiarkan di latar belakang, anda boleh keluar"
+    },
+    {
+      "name": "profile_rate_limited",
+      "value": "Too many requests. X has temporarily rate-limited access. Please wait a moment and retry."
+    },
+    {
+      "name": "profile_rate_verify_required",
+      "value": "This account must be verified before browsing can continue."
+    },
+    {
+      "name": "profile_rate_verify_open_app_hint",
+      "value": "Open the official X app on your device to verify your account, then return here and retry (X does not support verification in a web browser)."
     }
   ]
 }

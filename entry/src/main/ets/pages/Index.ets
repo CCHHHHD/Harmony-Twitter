@@ -969,6 +969,10 @@ struct Index {
   filterRevision: number = 0;
   @StorageProp('harmonyx.status_bar_height') statusBarHeight: number =
     AppStorage.get<number>('harmonyx.status_bar_height') ?? 0;
+  // Set by the full-screen media viewer while it hides the system status bar.
+  // The feed's status-bar cover must step aside then, otherwise it would paint
+  // a solid strip over the top of a zoomed photo.
+  @StorageProp('harmonyx.status_bar_hidden') private statusBarHidden: boolean = false;
   @StorageProp('harmonyx.navigation_indicator_height') navigationIndicatorHeight: number =
     AppStorage.get<number>('harmonyx.navigation_indicator_height') ?? 0;
   // Manual rotation: with the system rotation lock on, the window never turns,
@@ -10041,6 +10045,19 @@ struct Index {
     })
     RootRefreshIndicator({ topInset: this.homeContentTopInset(), pullOffset: this.homeRefreshPullOffset,
       refreshing: this.refreshing, phoneLayout: !this.isDesktopLayout() })
+      // The feed scrolls through the system safe area (expandSafeArea on the
+      // root Navigation), so posts would otherwise pass right under the
+      // time/battery/VPN row and look clipped. Paint an opaque strip exactly
+      // over the status bar to keep the feed text clear of the status icons,
+      // matching the plain background of pages that already look correct.
+      // Skip it on desktop layouts and while a viewer has hidden the bar.
+      if (!this.isDesktopLayout() && !this.statusBarHidden && this.statusBarHeight > 0) {
+        Column()
+          .width('100%')
+          .height(this.statusBarHeight)
+          .backgroundColor(pageCanvasColor(this.displayMode, this.darkSurface, this.pageBackgroundValue))
+          .hitTestBehavior(HitTestMode.Transparent)
+      }
     }.width('100%').height('100%')
   }
 

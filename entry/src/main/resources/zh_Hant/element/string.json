@@ -13190,7 +13190,7 @@
     },
     {
       "name": "profile_rate_limited",
-      "value": "載入過於頻繁，X 已暫時限制此帳號的存取。請開啟 X 官方 App 完成人機驗證，或等待限制自動解除後重試。"
+      "value": "載入過於頻繁，X 已暫時限流。請稍候片刻後重試。"
     },
     {
       "name": "profile_rate_limit_verify",
@@ -13295,6 +13295,14 @@
     {
       "name": "search_scan_empty",
       "value": "該帳號的貼文不在 X 的搜尋索引裡，已改為直接掃描其主頁；繼續上滑可以查找更早的貼文。"
+    },
+    {
+      "name": "profile_rate_verify_required",
+      "value": "此帳號需要完成驗證後才能繼續瀏覽。"
+    },
+    {
+      "name": "profile_rate_verify_open_app_hint",
+      "value": "請自行開啟 X 官方 App 完成帳號驗證，然後返回本應用程式重試（X 不支援在網頁中驗證）。"
     }
   ]
 }
