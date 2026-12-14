@@ -7,6 +7,7 @@ import { xPrivateStore } from './XPrivateStore';
 import { XDmParser } from './XDmParser';
 import { xChatService } from './XChatService';
 import { XUserParser } from './XUserParser';
+import hilog from '@ohos.hilog';
 
 export class ChatContact {
   id: string = '';
@@ -132,6 +133,11 @@ export class ChatContactService {
 
   async load(context: common.Context, userId: string): Promise<ChatContact> {
     const account: string = xPrivateStore.load(context).cacheIdentity();
+    // Keep include_user_public_keys=false. Turning it on made the persisted
+    // query return without chat_permissions, so permissionKnown stayed false
+    // and every conversation showed "无法获取私信权限" instead of history.
+    // Public keys are resolved separately by XChatService.publicKeyUsers()
+    // over REST, so the contact query does not need them for encryption.
     const result: XPrivateResult = await xPrivateClient.graphql('GetUsersByIdsForXChat', {
       'ids': [userId], 'include_user_public_keys': false, 'include_juicebox_tokens': false, 'with_social_proof': false
     });
@@ -182,6 +188,9 @@ export class ChatContactService {
     const participants: string[] = conversationId.replace(':', '-').split('-');
     if (text.trim().length === 0 || participants.length !== 2 || participants.indexOf(viewer) < 0 ||
       participants.indexOf(contact.id) < 0) { throw new Error('invalid_plaintext_target'); }
+    hilog.info(0xFF00, 'HarmonyX-Chat', 'plaintext send: contact=%{public}s can=%{public}d publicKey=%{public}d reason=%{public}s transport=%{public}s',
+      contact.id, contact.canSend ? 1 : 0, contact.hasPublicKey ? 1 : 0,
+      contact.cannotMessageReason, transport);
     const key: string = account + ':' + conversationId;
     let pending: PlainPending | undefined = this.plainPending.get(key);
     if (pending === undefined || pending.text !== text) {
@@ -192,7 +201,19 @@ export class ChatContactService {
       'request_id': pending.requestId, 'dm_users': true, 'include_cards': true, 'cards_platform': 'Android-12'
     });
     if (account !== xPrivateStore.load(context).cacheIdentity()) { throw new Error('account_changed'); }
-    if (!result.ok) { throw new Error('plaintext_send_failed'); }
+    if (!result.ok) {
+      // The legacy POST is rejected with code 349 "You cannot send messages to
+      // this user" when the recipient now requires X Chat encryption. Surface
+      // that distinct reason so the conversation can retry over the encrypted
+      // channel (which actually uses the user's PIN) instead of failing again.
+      const body: string = result.body;
+      if (result.status === 403 && body.indexOf('349') >= 0) {
+        throw new Error('recipient_requires_encryption');
+      }
+      hilog.warn(0xFF00, 'HarmonyX-Chat', 'plaintext send http=%{public}d body=%{public}s',
+        result.status, body.length > 0 ? body.substring(0, 240) : '(empty)');
+      throw new Error('plaintext_send_failed');
+    }
     const rows: DmMessage[] = XDmParser.parseConversation(result.body, conversationId, viewer)?.messages ?? [];
     if (!rows.some((message: DmMessage): boolean => message.outgoing && message.text === text &&
       message.conversationId.replace(':', '-') === conversationId.replace(':', '-'))) { throw new Error('send_unconfirmed'); }

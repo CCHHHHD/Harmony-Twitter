@@ -63,7 +63,7 @@ import { SystemMaterialUtil } from '../utils/SystemMaterial';
 import { replyCapsuleControlMaterial } from '../utils/ReplyCapsuleMaterial';
 import { ReplyCapsuleLayout } from './ReplyCapsuleLayout';
 import { pageSurfaceColor } from '../utils/ThemeColors';
-import type { ImageEditResult, ImageEditRouteParam } from '../pages/ImageEdit';
+import type { ImageSplitResult, ImageSplitRouteParam } from '../pages/ImageSplit';
 import type { PhotoViewerRouteParam } from '../pages/PhotoViewer';
 import { materialModifier } from '../utils/SystemMaterial';
 import { motionCurve, motionDuration } from '../utils/AppMotion';
@@ -487,22 +487,15 @@ export struct ReplyComposerCapsule {
     }
   }
 
-  private openCapsuleImageEditor(): void {
+  private openCapsuleImagePreview(): void {
     const sourceUri: string = this.imageUri;
     if (sourceUri.length === 0) {
       return;
     }
-    const param: ImageEditRouteParam = { imageUri: sourceUri };
-    this.pageStack.pushPath({
-      name: 'ImageEdit',
-      param: param,
-      onPop: (popInfo: PopInfo): void => {
-        const result: ImageEditResult = popInfo.result as ImageEditResult;
-        if (result !== undefined && result !== null && result.imageUri.length > 0) {
-          this.imageUri = result.imageUri;
-        }
-      }
-    });
+    // Image editing is handled by the system photo picker. Tapping the preview
+    // only opens a read-only viewer so a mis-tap cannot open a removed editor.
+    const param: PhotoViewerRouteParam = { urls: [sourceUri], index: 0, alt: '', transitionPrefix: '' };
+    this.pageStack.pushPath({ name: 'PhotoViewer', param: param });
   }
 
   private capsuleHeight(): number {
@@ -548,7 +541,7 @@ export struct ReplyComposerCapsule {
           .borderRadius(12)
           .clip(true)
           .onClick((): void => {
-            this.openCapsuleImageEditor();
+            this.openCapsuleImagePreview();
           });
         Button({ type: ButtonType.Circle, stateEffect: true }) {
           SymbolGlyph($r('sys.symbol.xmark'))
@@ -1280,6 +1273,46 @@ export struct ReplyComposerPage {
     }
   }
 
+  // Independent horizontal slicing entry. Picks a single image from the local
+  // gallery, then opens the dedicated ImageSplit page. The slices are returned
+  // via onPop and appended to the composer as separate images.
+  private async openImageSplit(): Promise<void> {
+    if (this.publishing || this.composeOptions.pollChoices.length > 0) { return; }
+    const remaining: number = this.remainingImageSlots();
+    if (remaining < 2) {
+      promptAction.showToast({ message: this.text($r('app.string.compose_media_limit')), duration: 1800 });
+      return;
+    }
+    try {
+      const options: photoAccessHelper.PhotoSelectOptions = new photoAccessHelper.PhotoSelectOptions();
+      options.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+      options.maxSelectNumber = 1;
+      const photoPicker: photoAccessHelper.PhotoViewPicker = new photoAccessHelper.PhotoViewPicker();
+      const result: photoAccessHelper.PhotoSelectResult = await photoPicker.select(options);
+      if (result.photoUris.length === 0) { return; }
+      const sourceUri: string = result.photoUris[0];
+      if (sourceUri.length === 0) { return; }
+      const param: ImageSplitRouteParam = { imageUri: sourceUri, maxCount: remaining };
+      this.pageStack.pushPath({
+        name: 'ImageSplit',
+        param: param,
+        onPop: (popInfo: PopInfo): void => {
+          const split: ImageSplitResult = popInfo.result as ImageSplitResult;
+          if (split === undefined || split === null || split.imageUris.length === 0) { return; }
+          const next: string[] = this.imageUris.slice();
+          for (const uri of split.imageUris) {
+            if (next.length >= COMPOSER_MAX_MEDIA_ITEMS) { break; }
+            if (uri.length > 0 && next.indexOf(uri) < 0) { next.push(uri); }
+          }
+          this.imageUris = next;
+          this.videoUri = '';
+          this.scheduleDraftSave();
+        }
+      });
+    } catch (error) {
+    }
+  }
+
   private async selectGif(): Promise<void> {
     if (this.composeOptions.pollChoices.length > 0) {
       promptAction.showToast({ message: this.text($r('app.string.compose_poll_conflict')) }); return;
@@ -1494,6 +1527,10 @@ export struct ReplyComposerPage {
       MenuItem({ content: $r('app.string.compose_gallery_local_image') })
         .onClick((): void => {
           this.selectImage();
+        });
+      MenuItem({ content: $r('app.string.compose_gallery_split') })
+        .onClick((): void => {
+          void this.openImageSplit();
         });
       if (deviceInfo.apiAvailable('6.1.0(23)')) {
         createCollaborationServiceMenuItems(
@@ -2028,11 +2065,8 @@ export struct ReplyComposerPage {
               this.removeImage(item.uri);
             }
           }, (): void => {
-            if (item.isGif) {
-              this.openGifPreview(item.uri);
-            } else {
-              this.openImageEditor(item.uri);
-            }
+            // Editing is done by the system picker; tapping only previews.
+            this.openGifPreview(item.uri);
           }, item.isGif ? ImageFit.Contain : ImageFit.Cover);
         }
       }, (item: ComposerMediaItem): string => item.uri)
@@ -2051,27 +2085,6 @@ export struct ReplyComposerPage {
   private openGifPreview(uri: string): void {
     const param: PhotoViewerRouteParam = { urls: [uri], index: 0, alt: '', transitionPrefix: '' };
     this.pageStack.pushPath({ name: 'PhotoViewer', param: param });
-  }
-
-  private openImageEditor(uri: string): void {
-    const param: ImageEditRouteParam = { imageUri: uri };
-    this.pageStack.pushPath({
-      name: 'ImageEdit',
-      param: param,
-      onPop: (popInfo: PopInfo): void => {
-        const result: ImageEditResult = popInfo.result as ImageEditResult;
-        if (result === undefined || result === null || result.imageUri.length === 0) {
-          return;
-        }
-        const next: string[] = [];
-        for (let index: number = 0; index < this.imageUris.length; index++) {
-          const current: string = this.imageUris[index];
-          next.push(current === uri ? result.imageUri : current);
-        }
-        this.imageUris = next;
-        this.scheduleDraftSave();
-      }
-    });
   }
 
   @Builder

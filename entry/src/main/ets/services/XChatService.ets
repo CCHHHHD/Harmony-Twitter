@@ -11,6 +11,8 @@ import { XNotificationParser } from './XNotificationParser';
 import { xChatActions } from './XChatActions';
 import { ChatMediaItem, ChatMovingPhotoProtocol } from '../utils/ChatMovingPhotoProtocol';
 import { xChatGroupAvatar } from './XChatGroupAvatar';
+import { XChatReceipt, XChatWire } from './XChatWire';
+import { xChatKeyStore } from './XChatKeyStore';
 
 interface XChatPublicKey {
   public_key: string;
@@ -24,12 +26,22 @@ interface XChatBackupConfig {
   key_store_token_map_json: string;
   token_map: XChatRealmToken[];
   max_guess_count?: number;
+  sdk_config?: Object;
 }
 interface XChatKeyRecord {
   public_key_with_metadata: XChatKeyMetadata;
   token_map?: XChatBackupConfig;
 }
 interface XChatKeyResult { public_keys_with_token_map?: XChatKeyRecord[]; error?: string; }
+// OAuth REST public-key shape (https://api.x.com/2/users/{id}/public_keys).
+// The viewer's own entry carries juicebox_config — the encrypted-key backup
+// needed to unlock X Chat with a PIN. GetPublicKeysQuery does not return it.
+interface XChatRestKey extends XChatPublicKey {
+  user_id?: string;
+  public_key_version: string;
+  juicebox_config?: XChatBackupConfig;
+}
+interface XChatRestKeys { data?: XChatRestKey[]; errors?: Object[]; }
 interface XChatUser {
   rest_id?: string;
   core?: XChatUserCore;
@@ -139,6 +151,7 @@ export interface XChatNativeData {
   encryption?: XChatEventEncryption[];
   errors?: string[];
   unlocked?: boolean;
+  key_blob?: string;
   conversation_id?: string;
   message_id?: string;
   encoded_message_create_event?: string;
@@ -187,6 +200,7 @@ interface XChatCreateArgs {
 }
 interface XChatNetworkDiagnostic { host?: string; status?: number; error?: string; }
 interface XChatNativeResult { ok: boolean; data?: XChatNativeData; error?: string; }
+interface XChatRestoreArgs { key_blob: string; user_id: string; version: string; public_key: string; }
 interface XChatDecryptArgs { events: string[]; signing_keys: XChatSigningKey[]; }
 interface XChatUnlockArgs {
   pin: string;
@@ -239,6 +253,9 @@ export class XChatService {
   private generation: number = 0;
   private unlocked: boolean = false;
   private ownRecord: XChatKeyRecord | null = null;
+  private ownRecords: XChatKeyRecord[] = [];
+  private recoveryRecord: XChatKeyRecord | null = null;
+  private restoring: Promise<void> | undefined = undefined;
   private signingKeys: XChatSigningKey[] = [];
   private users: Map<string, XChatUser> = new Map<string, XChatUser>();
   private groups: Map<string, XChatGroupMetadata> = new Map<string, XChatGroupMetadata>();
@@ -261,6 +278,9 @@ export class XChatService {
     this.accountId = '';
     this.unlocked = false;
     this.ownRecord = null;
+    this.ownRecords = [];
+    this.recoveryRecord = null;
+    this.restoring = undefined;
     this.signingKeys = [];
     this.users.clear();
     this.groups.clear();
@@ -354,7 +374,10 @@ export class XChatService {
     const data: XChatNativeData = await this.groupNative('encryptGroupMedia', JSON.stringify(args));
     return { size: data.media_bytes ?? 0, keyVersion: data.key_version ?? '' };
   }
-  hasBackup(): boolean { return this.ownRecord?.token_map !== undefined; }
+  hasBackup(): boolean {
+    const backup: XChatBackupConfig | undefined = this.recoveryRecord?.token_map;
+    return backup !== undefined && (backup.token_map !== undefined || backup.sdk_config !== undefined);
+  }
 
   conversationInfo(id: string): XChatConversationInfo {
     return this.info.get(id.replace(':', '-')) ?? { ttl: '0', screenBlocked: false, muted: false };
@@ -414,8 +437,9 @@ export class XChatService {
       encodeURIComponent(proxy.username) + ':' + encodeURIComponent(proxy.password) + '@' : '';
     const url: string = proxy === null ? '' : (proxy.isSocks5() ? 'socks5h://' : 'http://') +
       credentials + proxy.host + ':' + proxy.port;
-    if (generation !== this.generation || this.ownRecord?.token_map === undefined) { throw new Error('account_changed'); }
-    const configured: XChatNativeResult = await this.callNative('recoveryConfig', JSON.stringify({ config: this.ownRecord.token_map, proxy: url }));
+    const config: XChatBackupConfig | undefined = this.recoveryRecord?.token_map;
+    if (generation !== this.generation || config === undefined) { throw new Error('account_changed'); }
+    const configured: XChatNativeResult = await this.callNative('recoveryConfig', JSON.stringify({ config: config, proxy: url }));
     if (generation !== this.generation || !configured.ok) { throw new Error('recovery_config_failed'); }
     const args: XChatPinChange = { old_pin: oldPin, new_pin: newPin };
     let result: XChatNativeResult;
@@ -816,18 +840,82 @@ export class XChatService {
     if (ids[0].length === 0) { throw new Error('no_session'); }
     if (Date.now() - this.keysFetchedAt < 60000 &&
       ids.every((id: string): boolean => this.keyUsers.indexOf(id) >= 0)) { return; }
-    // The private client reads participant keys through GetPublicKeysQuery; the
-    // legacy GetPublicKeys operation reports identity keys the server no longer
-    // accepts for group key material.
-    const result: XPrivateResult = await xPrivateClient.graphql('GetPublicKeysQuery', {
-      'ids': ids, 'include_juicebox_tokens': true
-    });
+    // Get the public keys, including the viewer's own key backup (token_map /
+    // juicebox_config). For an OAuth account the GraphQL GetPublicKeysQuery
+    // does NOT return our own backup, which left recovery=unavailable and
+    // disabled the PIN unlock button even when the user had created a PIN in
+    // the official X app. The REST endpoint /users/{id}/public_keys does.
+    const users: XChatUserResult[] = await this.publicKeyUsers(ids, generation);
+    if (generation !== this.generation) { throw new Error('account_changed'); }
+    if (users.length === 0) { throw new Error('public_keys_unavailable'); }
+    this.applyPublicKeys(users);
+    this.keyUsers = ids;
+    this.keysFetchedAt = Date.now();
+    hilog.info(0xFF00, 'HarmonyX-Chat', 'keys users=%{public}d versions=%{public}d recovery=%{public}s',
+      users.length, this.signingKeys.length, this.hasBackup() ? 'available' : 'unavailable');
+    await this.restoreSavedKey(generation);
+  }
+
+  // OAuth accounts read keys through the REST private endpoint; this is the
+  // only path that returns our own juicebox_config backup. Non-OAuth sessions
+  // fall back to the GraphQL query.
+  private async publicKeyUsers(ids: string[], generation: number): Promise<XChatUserResult[]> {
+    if (!xPrivateClient.hasChatOAuth()) {
+      const result: XPrivateResult = await xPrivateClient.graphql('GetPublicKeysQuery', {
+        'ids': ids, 'include_juicebox_tokens': true
+      });
+      if (generation !== this.generation) { throw new Error('account_changed'); }
+      if (!result.ok) { throw new Error('public_keys_http_' + result.status.toString()); }
+      const envelope: XChatEnvelope = JSON.parse(result.body) as XChatEnvelope;
+      return envelope.data?.user_results_by_rest_ids ?? [];
+    }
+    const viewer: string = xPrivateClient.viewerId();
+    const users: XChatUserResult[] = [];
+    if (ids.indexOf(viewer) >= 0) {
+      const own: XChatRestKey[] = await this.restPublicKeys(
+        'users/' + encodeURIComponent(viewer) + '/public_keys', generation);
+      users.push(XChatService.keyUser(viewer, own, true));
+    }
+    const participants: string[] = ids.filter((id: string): boolean => id !== viewer);
+    for (let i: number = 0; i < participants.length; i += 100) {
+      const batch: string[] = participants.slice(i, i + 100);
+      const keys: XChatRestKey[] = await this.restPublicKeys(
+        'users/public_keys?ids=' + encodeURIComponent(batch.join(',')), generation);
+      for (const id of batch) {
+        users.push(XChatService.keyUser(id,
+          keys.filter((key: XChatRestKey): boolean => key.user_id === id), false));
+      }
+    }
+    return users;
+  }
+
+  private async restPublicKeys(path: string, generation: number): Promise<XChatRestKey[]> {
+    const result: XPrivateResult = await xPrivateClient.chatOAuthRequest(path, 'ChatPublicKeys');
     if (generation !== this.generation) { throw new Error('account_changed'); }
     if (!result.ok) { throw new Error('public_keys_http_' + result.status.toString()); }
-    const envelope: XChatEnvelope = JSON.parse(result.body) as XChatEnvelope;
-    const users: XChatUserResult[] = envelope.data?.user_results_by_rest_ids ?? [];
-    if (users.length === 0) { throw new Error('public_keys_unavailable'); }
+    const parsed: XChatRestKeys = JSON.parse(result.body) as XChatRestKeys;
+    if (parsed.data instanceof Array) { return parsed.data; }
+    throw new Error('public_keys_unavailable');
+  }
+
+  private static keyUser(id: string, keys: XChatRestKey[], includeBackup: boolean): XChatUserResult {
+    const records: XChatKeyRecord[] = keys.map((key: XChatRestKey): XChatKeyRecord => ({
+      public_key_with_metadata: {
+        version: key.public_key_version,
+        public_key: {
+          public_key: key.public_key,
+          signing_public_key: key.signing_public_key,
+          identity_public_key_signature: key.identity_public_key_signature
+        }
+      },
+      token_map: includeBackup ? key.juicebox_config : undefined
+    }));
+    return { rest_id: id, result: { get_public_keys: { public_keys_with_token_map: records } } };
+  }
+
+  private applyPublicKeys(users: XChatUserResult[]): void {
     const keys: XChatSigningKey[] = [];
+    const viewer: string = xPrivateClient.viewerId();
     for (let i: number = 0; i < users.length; i++) {
       const user: XChatUser | undefined = users[i].result;
       if (user === undefined) { continue; }
@@ -846,22 +934,57 @@ export class XChatService {
           identity_public_key: metadata.public_key.public_key,
           identity_public_key_signature: metadata.public_key.identity_public_key_signature
         });
-        if (users[i].rest_id === xPrivateClient.viewerId() && record.token_map !== undefined &&
-          (this.ownRecord === null || XChatService.compareIds(metadata.version,
-            this.ownRecord.public_key_with_metadata.version) >= 0)) {
-          this.ownRecord = record;
-        }
+      }
+      if (users[i].rest_id === viewer && user.get_public_keys !== undefined && !user.get_public_keys.error) {
+        this.ownRecords = records.slice().sort((left: XChatKeyRecord, right: XChatKeyRecord): number =>
+          XChatService.compareIds(right.public_key_with_metadata.version, left.public_key_with_metadata.version));
+        this.recoveryRecord = this.ownRecords.find((record: XChatKeyRecord): boolean => {
+          const backup: XChatBackupConfig | undefined = record.token_map;
+          return backup !== undefined && (backup.token_map !== undefined || backup.sdk_config !== undefined);
+        }) ?? null;
+        this.ownRecord = this.recoveryRecord;
       }
     }
     this.signingKeys = keys;
-    this.keyUsers = ids;
-    this.keysFetchedAt = Date.now();
-    hilog.info(0xFF00, 'HarmonyX-Chat', 'keys users=%{public}d versions=%{public}d recovery=%{public}s',
-      users.length, keys.length, this.ownRecord === null ? 'unavailable' : 'available');
+  }
+
+  private async restoreSavedKey(generation: number): Promise<void> {
+    if (this.unlocked) { return; }
+    if (this.restoring !== undefined) { return this.restoring; }
+    const viewerId: string = xPrivateClient.viewerId();
+    if (this.ownRecords.length === 0) { return; }
+    const blob: string = xChatKeyStore.load(viewerId);
+    if (blob.length === 0) { return; }
+    const restore: Promise<void> = this.restoreIdentity(blob, viewerId, this.ownRecords, generation);
+    this.restoring = restore;
+    try { await restore; } finally {
+      if (this.restoring === restore) { this.restoring = undefined; }
+    }
+  }
+
+  private async restoreIdentity(blob: string, viewerId: string,
+    records: XChatKeyRecord[], generation: number): Promise<void> {
+    for (let index: number = 0; index < records.length; index++) {
+      const record: XChatKeyRecord = records[index];
+      const metadata: XChatKeyMetadata = record.public_key_with_metadata;
+      const args: XChatRestoreArgs = { key_blob: blob, user_id: viewerId,
+        version: metadata.version, public_key: metadata.public_key.public_key };
+      let result: XChatNativeResult;
+      try { result = await this.callNative('restoreIdentity', JSON.stringify(args)); }
+      finally { args.key_blob = ''; }
+      if (generation !== this.generation) { throw new Error('account_changed'); }
+      if (result.ok && result.data?.unlocked === true) {
+        this.unlocked = true;
+        this.notifyChanged();
+        return;
+      }
+      if (result.error !== 'registered_key_mismatch') { return; }
+    }
+    xChatKeyStore.remove(viewerId);
   }
 
   async unlock(pin: string): Promise<void> {
-    const record: XChatKeyRecord | null = this.ownRecord;
+    const record: XChatKeyRecord | null = this.recoveryRecord;
     if (record === null || record.token_map === undefined) { throw new Error('keys_not_registered'); }
     const generation: number = this.generation;
     const metadata: XChatKeyMetadata = record.public_key_with_metadata;
@@ -896,6 +1019,10 @@ export class XChatService {
       throw new Error(result.error ?? 'unlock_failed');
     }
     this.unlocked = true;
+    if (result.data?.key_blob !== undefined) {
+      xChatKeyStore.save(args.user_id, result.data.key_blob);
+      result.data.key_blob = undefined;
+    }
     this.notifyChanged();
   }
 
@@ -1031,6 +1158,143 @@ export class XChatService {
     return page;
   }
 
+  private static missingKey(result: XChatNativeResult): boolean {
+    const error: string = result.error ?? '';
+    return error.includes('no cached conversation key') || error.includes('missing_conversation_key') ||
+      error.includes('no usable cached conversation key');
+  }
+
+  // Prepare the encrypted envelope, recovering a usable conversation key when
+  // the native cache is cold. `encrypt` itself lives in the bundled .so and is
+  // unchanged between releases, so no native rebuild is needed here.
+  private async prepareSend(conversationId: string, args: XChatEncryptArgs,
+    generation: number): Promise<XChatNativeData> {
+    const input: string = JSON.stringify(args);
+    let result: XChatNativeResult = await this.callNative('encrypt', input);
+    if (!result.ok && XChatService.missingKey(result)) {
+      try { await this.conversation(conversationId); }
+      catch (error) { if ((error as Error).message !== 'conversation_unavailable') { throw error as Error; } }
+      result = await this.callNative('encrypt', input);
+      if (!result.ok && XChatService.missingKey(result) && !args.media_key_version) {
+        await this.initializeDirect(conversationId);
+        result = await this.callNative('encrypt', input);
+      }
+    }
+    if (generation !== this.generation) { throw new Error('account_changed'); }
+    const payload: XChatNativeData | undefined = result.data;
+    if (!result.ok || !payload?.message_id || !payload.encoded_message_create_event ||
+      !payload.encoded_message_event_signature) { throw new Error(result.error ?? 'encrypt_failed'); }
+    if (args.message_id && payload.message_id !== args.message_id) { throw new Error('media_message_id_mismatch'); }
+    return payload;
+  }
+
+  // Decode a delivery receipt and confirm the message really landed. Returns
+  // null when the receipt is inconclusive so the caller can retry via history.
+  private async confirmSend(event: string, conversationId: string,
+    messageId: string): Promise<XChatPage | null> {
+    if (event.length === 0) { return null; }
+    const page: XChatPage = await this.decode([event], conversationId);
+    const native: XChatNativeMessage | undefined = page.events.find((e: XChatNativeMessage): boolean =>
+      e.id === messageId && (e.type === 'failure' ||
+        (e.verified === true && e.senderId === xPrivateClient.viewerId())));
+    if (native?.type === 'failure') {
+      const code: string = native.failure ?? '';
+      throw new Error(/^[a-z\d_-]{1,64}$/i.test(code) ? 'send_rejected_' + code.toUpperCase() : 'send_rejected');
+    }
+    if (native === undefined) { return null; }
+    const message: DmMessage | undefined = page.messages.find((m: DmMessage): boolean => m.id === messageId);
+    if (message === undefined) { return null; }
+    page.messages = [message];
+    return page;
+  }
+
+  private async historyConfirm(conversationId: string, messageId: string,
+    generation: number): Promise<XChatPage | null> {
+    try {
+      const page: XChatPage = await this.conversation(conversationId);
+      if (generation !== this.generation) { throw new Error('account_changed'); }
+      const native: XChatNativeMessage | undefined = page.events.find((e: XChatNativeMessage): boolean =>
+        e.id === messageId && (e.type === 'failure' ||
+          (e.verified === true && e.senderId === xPrivateClient.viewerId())));
+      if (native?.type === 'failure') { throw new Error('send_rejected'); }
+      const message: DmMessage | undefined = page.messages.find((m: DmMessage): boolean => m.id === messageId);
+      if (message === undefined) { return null; }
+      const confirmed: XChatPage = new XChatPage();
+      confirmed.messages = [message];
+      return confirmed;
+    } catch (error) {
+      if ((error as Error).message === 'account_changed') { throw error as Error; }
+      return null;
+    }
+  }
+
+  private sendWire(conversationId: string, payload: XChatNativeData): Record<string, Object> {
+    return {
+      'conversation_id': payload.conversation_id ?? conversationId,
+      'message_id': payload.message_id ?? '',
+      'encoded_message_create_event': payload.encoded_message_create_event ?? '',
+      'encoded_message_event_signature': payload.encoded_message_event_signature ?? ''
+    };
+  }
+
+  private async deliverSend(conversationId: string, payload: XChatNativeData,
+    generation: number): Promise<XChatPage> {
+    const messageId: string = payload.message_id ?? '';
+    const wire: Record<string, Object> = this.sendWire(conversationId, payload);
+    const oauth: boolean = xPrivateClient.hasChatOAuth();
+    let confirmed: XChatPage | null = null;
+    hilog.info(0xFF00, 'HarmonyX-Send', 'deliver start: conv=%{public}s msg=%{public}s oauth=%{public}s',
+      conversationId, messageId, oauth ? '1' : '0');
+
+    if (oauth) {
+      // Current transport: POST /2/chat/conversations/{id}/messages with the
+      // account's own OAuth bearer token.
+      const restPayload: Record<string, Object> = {
+        'message_id': wire['message_id'],
+        'encoded_message_create_event': wire['encoded_message_create_event'],
+        'encoded_message_event_signature': wire['encoded_message_event_signature']
+      };
+      const result: XPrivateResult = await xPrivateClient.chatOAuthRequest(
+        XChatWire.conversationPath(conversationId) + '/messages', 'ChatSendMessage', restPayload);
+      if (generation !== this.generation) { throw new Error('account_changed'); }
+      const receipt: XChatReceipt = XChatWire.restReceipt(result, conversationId, false);
+      hilog.info(0xFF00, 'HarmonyX-Send', 'oauth result: status=%{public}d ok=%{public}d code=%{public}s eventLen=%{public}d body=%{public}s',
+        result.status, result.ok ? 1 : 0, receipt.code, receipt.event.length,
+        result.body.length > 0 ? result.body.substring(0, 240) : '(empty)');
+      confirmed = await this.confirmSend(receipt.event, conversationId, messageId);
+      if (confirmed === null && (XChatWire.uncertain(result, receipt) ||
+        (result.ok && receipt.code.length === 0))) {
+        confirmed = await this.historyConfirm(conversationId, messageId, generation);
+      }
+      if (confirmed === null) {
+        throw new Error(XChatWire.issue('send', result, receipt));
+      }
+      return confirmed;
+    }
+
+    // Legacy transport: persisted GraphQL mutation, with a fixed-query-id web
+    // fallback for the retired persisted query (PERSISTED_QUERY_NOT_FOUND/404).
+    let result: XPrivateResult = await xPrivateClient.graphql('SendMessageCreateMutation', wire);
+    if (generation !== this.generation) { throw new Error('account_changed'); }
+    let receipt: XChatReceipt = XChatWire.receipt(result, 'xchat_send_create_message_event');
+    hilog.info(0xFF00, 'HarmonyX-Send', 'graphql result: status=%{public}d ok=%{public}d code=%{public}s eventLen=%{public}d body=%{public}s',
+      result.status, result.ok ? 1 : 0, receipt.code, receipt.event.length,
+      result.body.length > 0 ? result.body.substring(0, 240) : '(empty)');
+    confirmed = await this.confirmSend(receipt.event, conversationId, messageId);
+    if (confirmed === null && (XChatWire.alternate(result, receipt) || (result.ok && receipt.code.length === 0))) {
+      const fallback: XPrivateResult = await xPrivateClient.xChatWebWrite(false, wire);
+      if (generation !== this.generation) { throw new Error('account_changed'); }
+      const alternate: XChatReceipt = XChatWire.receipt(fallback, 'xchat_send_create_message_event');
+      confirmed = await this.confirmSend(alternate.event, conversationId, messageId);
+      if (fallback.ok && alternate.code.length === 0 && confirmed === null) {
+        confirmed = await this.historyConfirm(conversationId, messageId, generation);
+      }
+      if (fallback.ok || !XChatWire.uncertain(result, receipt)) { result = fallback; receipt = alternate; }
+    }
+    if (confirmed === null) { throw new Error(XChatWire.issue('send', result, receipt)); }
+    return confirmed;
+  }
+
   async send(conversationId: string, text: string, attachments: XChatMediaDescriptor[] = [], mediaKeyVersion: string = '', messageId: string = '', reply?: XChatReplyTarget): Promise<XChatPage> {
     const generation: number = this.generation;
     const ttl: number = Number(this.conversationInfo(conversationId).ttl);
@@ -1040,46 +1304,24 @@ export class XChatService {
     const pendingKey: string = JSON.stringify([messageId, text, attachments, reply]);
     let pending: XChatPendingSend | undefined = this.pendingSends.get(conversationId);
     if (pending === undefined || pending.text !== pendingKey) {
-      let encrypted: XChatNativeResult = await this.callNative('encrypt', JSON.stringify(args));
-      if (!encrypted.ok && (encrypted.error ?? '').indexOf('no cached conversation key') >= 0) {
-        try { await this.conversation(conversationId); }
-        catch (error) { if ((error as Error).message !== 'conversation_unavailable') { throw error as Error; } }
-        encrypted = await this.callNative('encrypt', JSON.stringify(args));
-        if (!encrypted.ok && (encrypted.error ?? '').indexOf('no cached conversation key') >= 0) {
-          await this.initializeDirect(conversationId);
-          encrypted = await this.callNative('encrypt', JSON.stringify(args));
-        }
-      }
-      if (generation !== this.generation) { throw new Error('account_changed'); }
-      if (!encrypted.ok || encrypted.data === undefined) { throw new Error(encrypted.error ?? 'encrypt_failed'); }
-      if (messageId.length > 0 && encrypted.data.message_id !== messageId) { throw new Error('media_message_id_mismatch'); }
-      pending = { text: pendingKey, payload: encrypted.data };
+      const payload: XChatNativeData = await this.prepareSend(conversationId, args, generation);
+      pending = { text: pendingKey, payload: payload };
       this.pendingSends.set(conversationId, pending);
     }
-    const payload: XChatNativeData = pending.payload;
-    const result: XPrivateResult = await xPrivateClient.graphql('SendMessageCreateMutation', {
-      'conversation_id': payload.conversation_id ?? conversationId,
-      'message_id': payload.message_id ?? '',
-      'encoded_message_create_event': payload.encoded_message_create_event ?? '',
-      'encoded_message_event_signature': payload.encoded_message_event_signature ?? ''
-    });
-    if (generation !== this.generation) { throw new Error('account_changed'); }
-    if (!result.ok) { throw new Error('send_http_' + result.status.toString()); }
-    const envelope: XChatEnvelope = JSON.parse(result.body) as XChatEnvelope;
-    const event: string = envelope.data?.xchat_send_create_message_event?.encoded_message_event ?? '';
-    if (event.length === 0) { throw new Error('send_unconfirmed'); }
-    const decoded: XChatPage = await this.decode([event], conversationId);
-    if (decoded.events.some((e: XChatNativeMessage): boolean => e.type === 'failure')) {
+    try {
+      const page: XChatPage = await this.deliverSend(conversationId, pending.payload, generation);
       this.pendingSends.delete(conversationId);
-      throw new Error('send_rejected');
+      this.messageCache.set(conversationId.replace(':', '-'),
+        this.mergeConversation(this.cachedMessages(conversationId), page, conversationId));
+      this.notifyChanged();
+      return page;
+    } catch (error) {
+      // Keep the encrypted payload for an identical retry (avoids re-encrypt
+      // with a rotated key), but drop it when the server rejected the message.
+      const reason: string = (error as Error).message;
+      if (reason.startsWith('send_rejected')) { this.pendingSends.delete(conversationId); }
+      throw error as Error;
     }
-    if (!decoded.messages.some((m: DmMessage): boolean => m.id === payload.message_id)) {
-      throw new Error('send_unconfirmed');
-    }
-    this.pendingSends.delete(conversationId);
-    this.messageCache.set(conversationId.replace(':', '-'), this.mergeConversation(this.cachedMessages(conversationId), decoded, conversationId));
-    this.notifyChanged();
-    return decoded;
   }
 
   async react(conversationId: string, sequenceId: string, emoji: string, remove: boolean): Promise<XChatPage> {

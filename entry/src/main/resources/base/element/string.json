@@ -13319,6 +13319,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG 动图（真彩，兼容性弱）"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "横向切割"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "将图片从左到右平均切成多张，分隔线表示切割位置"
+    },
+    {
+      "name": "image_split_count",
+      "value": "切割份数"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "张"
+    },
+    {
+      "name": "image_split_action",
+      "value": "切割并添加"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "切割失败，请重试"
+    },
+    {
+      "name": "image_split_retry",
+      "value": "重试"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "横向切割后导入"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "此账号已有聊天密钥，但当前处于锁定状态。请先返回私信会话，用你的 X Chat PIN 解锁，之后再更改密码。"
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "更改密码前需要先创建聊天 PIN。聊天 PIN 由 X Chat 端到端加密生成，请先在 X 官方客户端的私信设置里创建 PIN 并设置恢复方式，然后回到这里解锁并更改。"
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "知道了"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "返回解锁"
     }
   ]
 }

@@ -130,7 +130,55 @@ struct DmSettingsPage {
     if (key === 'download_videos') { this.videoPolicy = value; }
     if (key === 'download_documents') { this.documentPolicy = value; }
   }
+  // "Change password" must always produce a usable input sheet. If the user
+  // already created a PIN in the official X app, the key backup lives on the
+  // server; refresh it (prepare reads our own juicebox_config via OAuth REST)
+  // and let the user enter that PIN right here to unlock, then continue to the
+  // change-PIN steps. Only when there is genuinely no backup do we explain that
+  // a PIN must first be created in the official client.
+  private async openPinChange(): Promise<void> {
+    if (this.busy) { return; }
+    if (xChatService.isUnlocked()) {
+      this.pinStep = 0; this.pinError = ''; this.pinSheet = true;
+      return;
+    }
+    this.busy = true;
+    try {
+      await xChatService.prepare(this.context(), [xPrivateClient.viewerId()]);
+    } catch (error) {
+      // Network failure still lets us try the sheet if a backup was cached.
+    } finally {
+      if (this.valid()) { this.busy = false; }
+    }
+    if (!this.valid()) { return; }
+    if (xChatService.hasBackup()) {
+      // Unlock step: PIN step -1, then fall through to change-PIN step 0.
+      this.pinStep = -1; this.pinError = ''; this.pinSheet = true;
+      return;
+    }
+    const answer: promptAction.ShowDialogSuccessResponse = await promptAction.showDialog({
+      message: this.text($r('app.string.chat_pin_setup_first')),
+      buttons: [{ text: this.text($r('app.string.chat_pin_got_it')), color: '' }]
+    }).catch((): promptAction.ShowDialogSuccessResponse =>
+      ({ index: 0 } as promptAction.ShowDialogSuccessResponse));
+  }
+
   private async pin(value: string): Promise<void> {
+    // Unlock with the PIN the user created in the official X app.
+    if (this.pinStep === -1) {
+      this.busy = true; this.pinError = '';
+      try {
+        await xChatService.unlock(value);
+        if (this.valid()) { this.pinStep = 0; }   // continue: enter current PIN
+      } catch (error) {
+        if (this.valid()) {
+          const reason: string = (error as Error).message ?? '';
+          this.pinError = reason.indexOf('InvalidPin') >= 0 || reason.indexOf('Invalid PIN') >= 0 ?
+            this.text($r('app.string.dm_pin_incorrect')) : this.text($r('app.string.dm_unlock_failed'));
+        }
+      } finally { if (this.valid()) { this.busy = false; } }
+      return;
+    }
     if (this.pinStep === 0) { this.oldPin = value; this.pinStep = 1; return; }
     if (this.pinStep === 1) { this.newPin = value; this.pinStep = 2; return; }
     if (value !== this.newPin) { this.pinError = this.text($r('app.string.chat_pin_mismatch')); return; }
@@ -154,10 +202,11 @@ struct DmSettingsPage {
   }
   @Builder
   private PinSheet(): void {
-    ChatPinPad({ title: this.pinStep === 0 ? $r('app.string.chat_pin_old') :
+    ChatPinPad({ title: this.pinStep === -1 ? $r('app.string.dm_unlock_hint') :
+      this.pinStep === 0 ? $r('app.string.chat_pin_old') :
       this.pinStep === 1 ? $r('app.string.chat_pin_create') : $r('app.string.chat_pin_confirm'),
       busy: this.busy, error: this.pinError, onSubmit: (pin: string): void => { this.pin(pin); },
-      onClose: (): void => { this.pinSheet = false; this.oldPin = ''; this.newPin = ''; } })
+      onClose: (): void => { this.pinSheet = false; this.pinStep = 0; this.oldPin = ''; this.newPin = ''; } })
   }
   @Builder
   private Option(symbol: Resource, title: Resource, value: ResourceStr = '', danger: boolean = false): void {
@@ -204,10 +253,8 @@ struct DmSettingsPage {
         Column() { this.Option($r('sys.symbol.envelope'), $r('app.string.chat_dm_requests')) }
           .onClick((): void => this.open('requests'))
         Column() { this.Option($r('sys.symbol.video'), $r('app.string.chat_calls')) }.onClick((): void => this.open('calls'))
-        Column() { this.Option($r('sys.symbol.lock'), $r('app.string.chat_change_pin')) }.onClick((): void => {
-          if (!xChatService.isUnlocked()) { promptAction.showToast({ message: this.text($r('app.string.dm_unlock_hint')) }); return; }
-          this.pinStep = 0; this.pinError = ''; this.pinSheet = true;
-        })
+        Column() { this.Option($r('sys.symbol.lock'), $r('app.string.chat_change_pin')) }
+          .onClick((): void => { void this.openPinChange(); })
         Column() { this.Option($r('sys.symbol.clock'), $r('app.string.chat_auto_download')) }.onClick((): void => this.open('data'))
         Column() { this.Option($r('sys.symbol.lock'), $r('app.string.chat_reset'), '', true) }
           .onClick((): void => { this.reset(); })

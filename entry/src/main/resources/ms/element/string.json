@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "Potong Mendatar"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "Potong imej secara sama rata dari kiri ke kanan"
+    },
+    {
+      "name": "image_split_count",
+      "value": "Bilangan kepingan"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "kepingan"
+    },
+    {
+      "name": "image_split_action",
+      "value": "Potong dan Tambah"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "Gagal memotong imej. Sila cuba lagi."
+    },
+    {
+      "name": "image_split_retry",
+      "value": "Cuba lagi"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "Potong Mendatar"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "Akaun ini mempunyai kunci sembang tetapi dikunci. Kembali ke perbualan DM, buka dengan PIN X Chat, then tukar kata laluan."
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "PIN sembang perlu disediakan dahulu. PIN X Chat dibuat oleh penyulitan hujung-ke-hujung; buat PIN dalam tetapan aplikasi X rasmi."
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "Faham"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "Kembali untuk membuka"
     }
   ]
 }

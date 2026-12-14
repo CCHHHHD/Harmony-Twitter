@@ -197,6 +197,9 @@ export struct UserDetail {
   private replyCursor: string = '';
   private mediaCursor: string = '';
   private privateProfileAvailable: boolean = false;
+  // Kept even when the header parse fails, so a REST fallback page can still
+  // tell the reader that X refused the request because of an account check.
+  private profileAuthResult: XPrivateResult | null = null;
   @State selectedTab: number = 0;
   private readonly activityTabOrder: number[] = [0, 1, 3, 2, 4];
   private activityTabs(): number[] {
@@ -355,13 +358,24 @@ export struct UserDetail {
     // (avatar, banner, counts) and the profile timeline in one credential,
     // without depending on an OAuth token or a paid API tier.
     xPrivateClient.load(context);
+    this.profileAuthResult = null;
+    hilog.info(0xFF00, 'HarmonyX-Profile', 'loadLive user=%{public}s id=%{public}s private=%{public}d oauth=%{public}d',
+      current.username, current.id, xPrivateClient.isSignedIn() ? 1 : 0, authStore.isSignedIn() ? 1 : 0);
     if (xPrivateClient.isSignedIn()) {
       let profileResult: XPrivateResult = await xPrivateClient.userByScreenName(current.username);
+      this.profileAuthResult = profileResult;
       let privateProfile: UserProfile | null =
         profileResult.ok ? XUserParser.parse(profileResult.body) : null;
+      hilog.info(0xFF00, 'HarmonyX-Profile', 'userByName ok=%{public}d http=%{public}d err=%{public}s parsed=%{public}d body=%{public}s',
+        profileResult.ok ? 1 : 0, profileResult.status, profileResult.errorText,
+        privateProfile === null ? 0 : 1, profileResult.body.length > 0 ? profileResult.body.substring(0, 200) : '(empty)');
       if (privateProfile === null && current.id.length > 0) {
         profileResult = await xPrivateClient.userByRestId(current.id);
+        this.profileAuthResult = profileResult;
         privateProfile = profileResult.ok ? XUserParser.parse(profileResult.body) : null;
+        hilog.info(0xFF00, 'HarmonyX-Profile', 'userById ok=%{public}d http=%{public}d err=%{public}s parsed=%{public}d',
+          profileResult.ok ? 1 : 0, profileResult.status, profileResult.errorText,
+          privateProfile === null ? 0 : 1);
       }
       if (privateProfile !== null) {
         this.privateProfileAvailable = true;
@@ -826,6 +840,10 @@ export struct UserDetail {
           result = await xPrivateClient.userProfileActivity(userId, cursor, 20, tab === 4);
         }
         page = result.ok ? XTimelineParser.parse(result.body) : null;
+        hilog.info(0xFF00, 'HarmonyX-Profile', 'timeline tab=%{public}d ok=%{public}d http=%{public}d err=%{public}s tweets=%{public}d cursor=%{public}s',
+          tab, result === null ? 0 : (result.ok ? 1 : 0), result === null ? 0 : result.status,
+          result === null ? '(null)' : result.errorText, page === null ? -1 : page.tweets.length,
+          page === null ? '(none)' : page.nextToken.substring(0, 32));
         if (result.ok && tab === 0 && this.alive) {
           const suggestions: FollowDiscoveryData | null = FollowDiscoveryData.parse(result.body);
           if (suggestions !== null) {
@@ -852,26 +870,30 @@ export struct UserDetail {
       return;
     }
     state.loading = false;
+    // A REST fallback can succeed with a single row even though the private
+    // read was refused. Classify both results so the throttle notice is shown
+    // in that case instead of a bare "load failed".
+    const limited: boolean = this.isRateLimited(result) || this.isRateLimited(this.profileAuthResult);
+    state.rateLimited = limited;
+    // Split the two throttle kinds so the footer can give accurate guidance:
+    // an account verification challenge needs the official app, while a plain
+    // rate limit only needs a short wait.
+    state.needsVerify = (result !== null && result.needsAccountVerification()) ||
+      (this.profileAuthResult !== null && this.profileAuthResult.needsAccountVerification());
+    if (limited) {
+      state.autoStopped = true;
+      state.status = state.needsVerify ?
+        this.text($r('app.string.profile_rate_verify_required')) :
+        this.text($r('app.string.profile_rate_limited'));
+    }
     if (page === null) {
-      const limited: boolean = this.isRateLimited(result);
-      state.rateLimited = limited;
-      // Split the two throttle kinds so the footer can give accurate guidance:
-      // an account verification challenge needs the official app, while a plain
-      // rate limit only needs a short wait.
-      state.needsVerify = result !== null && result.needsAccountVerification();
-      // A throttle is not a network glitch: freeze auto paging so we do not
-      // keep hammering the endpoint, and tell the reader what happened.
-      if (limited) {
-        state.autoStopped = true;
-        state.status = state.needsVerify ?
-          this.text($r('app.string.profile_rate_verify_required')) :
-          this.text($r('app.string.profile_rate_limited'));
-      } else {
+      if (!limited) {
         state.status = this.text($r('app.string.profile_load_failed')) +
           (result !== null && result.status > 0 ? ' · HTTP ' + result.status : '');
       }
     } else {
       state.posts = ProfileTweetPage.merge(tab, state.posts, page.tweets, replace);
+      hilog.info(0xFF00, 'HarmonyX-Profile', 'merged tab=%{public}d total=%{public}d', tab, state.posts.length);
       state.cursor = page.nextToken === cursor ? '' : page.nextToken;
       state.loaded = true;
       // Trim the tail (oldest posts) once past the cap. Search remains the
@@ -879,6 +901,11 @@ export struct UserDetail {
       if (state.posts.length > PROFILE_FEED_SOFT_CAP) {
         state.posts = state.posts.slice(0, PROFILE_FEED_TRIM_TO);
         state.autoStopped = true;
+      }
+      if (limited && state.status.length === 0) {
+        state.status = state.needsVerify ?
+          this.text($r('app.string.profile_rate_verify_required')) :
+          this.text($r('app.string.profile_rate_limited'));
       }
     }
     this.notifyActivityChanged();

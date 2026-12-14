@@ -13319,6 +13319,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG 動圖（真彩，相容性弱）"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "移除附件"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "套用裁切"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "亮度"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "對比度"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "橡皮擦"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "自由裁切"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "馬賽克"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "飽和度"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "橫向切圖"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "加入圖片貼圖"
+    },
+    {
+      "name": "image_split_title",
+      "value": "橫向切割"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "將圖片從左到右平均切成多張，分隔線表示切割位置"
+    },
+    {
+      "name": "image_split_count",
+      "value": "切割份數"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "張"
+    },
+    {
+      "name": "image_split_action",
+      "value": "切割並新增"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "切割失敗，請重試"
+    },
+    {
+      "name": "image_split_retry",
+      "value": "重試"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "橫向切割後匯入"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "此帳號已有聊天金鑰，但當前處於鎖定狀態。請先返回私自訊會話，用你的 X Chat PIN 解鎖，之後再變更密碼。"
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "變更密碼前需要先建立聊天 PIN。聊天 PIN 由 X Chat 端對端加密產生，請先在 X 官方客戶端的私訊設定裡建立 PIN 並設定復原方式，然後回到這裡解鎖並變更。"
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "知道了"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "返回解鎖"
     }
   ]
 }

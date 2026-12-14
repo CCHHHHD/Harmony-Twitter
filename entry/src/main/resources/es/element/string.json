@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "Dividir horizontalmente"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "Divide la imagen en partes iguales de izquierda a derecha"
+    },
+    {
+      "name": "image_split_count",
+      "value": "Número de partes"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "partes"
+    },
+    {
+      "name": "image_split_action",
+      "value": "Dividir y añadir"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "No se pudo dividir la imagen. Inténtalo de nuevo."
+    },
+    {
+      "name": "image_split_retry",
+      "value": "Reintentar"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "Dividir horizontalmente"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "Esta cuenta tiene una clave de chat pero está bloqueada. Vuelve a la conversación de mensajes, desbloquea con tu PIN de X Chat y luego cambia la contraseña."
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "Primero debes configurar un PIN de chat. El PIN se crea con el cifrado de extremo a extremo de X; crea un PIN y un método de recuperación en la configuración de chat de la app oficial de X."
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "Entendido"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "Volver a desbloquear"
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { xPrivateClient, XPrivateResult } from './XPrivateClient';
 import { xPrivateStore } from './XPrivateStore';
 import { DirectMessage } from '../models/Tweet';
@@ -167,14 +168,20 @@ export class XChatActions {
     return people;
   }
 
-  async action(operation: string, variables: Record<string, Object>, field: string): Promise<void> {
-    const result: XPrivateResult = await xPrivateClient.graphql(operation, variables);
-    if (!result.ok) { throw new Error(operation + '_http_' + result.status); }
-    const root: Record<string, Object> = JSON.parse(result.body) as Record<string, Object>;
+  // Confirm an action response. Returns the error tag when the mutation did
+  // not land, or '' when the response is a valid confirmation.
+  private actionFailure(result: XPrivateResult, operation: string, field: string): string {
+    if (!result.ok) { return operation + '_http_' + result.status; }
+    let root: Record<string, Object>;
+    try {
+      root = JSON.parse(result.body) as Record<string, Object>;
+    } catch (_error) {
+      return operation + '_unconfirmed';
+    }
     const data: Record<string, Object> | undefined = root['data'] as Record<string, Object> | undefined;
     const response: Record<string, Object> | undefined = data?.[field] as Record<string, Object> | undefined;
     if (response === undefined || response === null || ((root['errors'] as Object[] | undefined)?.length ?? 0) > 0) {
-      throw new Error(operation + '_unconfirmed');
+      return operation + '_unconfirmed';
     }
     // XChat's error_code is a nullable ConversationError, not a required
     // numeric status. Its response adapter defaults an omitted field to null.
@@ -185,8 +192,31 @@ export class XChatActions {
       (operation === 'ConversationDeleteMutation' && responseType === 'DeleteConversationResponse');
     if ((errorCode === undefined && !deletionResponse) ||
       (errorCode !== undefined && errorCode !== null && errorCode !== 0)) {
-      throw new Error(operation + '_unconfirmed');
+      return operation + '_unconfirmed';
     }
+    return '';
+  }
+
+  async action(operation: string, variables: Record<string, Object>, field: string): Promise<void> {
+    let result: XPrivateResult = await xPrivateClient.graphql(operation, variables);
+    let failure: string = this.actionFailure(result, operation, field);
+    // AddEncryptedConversationKeysMutation's persisted query id has been
+    // retired by X. Without the key, every encrypted send fails at
+    // initializeDirect with "..._unconfirmed". Retry the exact same mutation
+    // over the fixed web query id (xChatWebWrite(keys=true)) before giving up.
+    if (failure.length > 0 && operation === 'AddEncryptedConversationKeysMutation') {
+      hilog.info(0xFF00, 'HarmonyX-Chat',
+        '%{public}s persisted query failed (%{public}s); retry via fixed web queryId', operation, failure);
+      const fallback: XPrivateResult = await xPrivateClient.xChatWebWrite(true, variables);
+      hilog.info(0xFF00, 'HarmonyX-Chat',
+        'AddEncryptedConversationKeys web fallback: status=%{public}d ok=%{public}d body=%{public}s',
+        fallback.status, fallback.ok ? 1 : 0, fallback.body.length > 0 ? fallback.body.substring(0, 240) : '(empty)');
+      if (this.actionFailure(fallback, operation, field).length === 0) {
+        result = fallback;
+        failure = '';
+      }
+    }
+    if (failure.length > 0) { throw new Error(failure); }
     this.changed();
   }
 

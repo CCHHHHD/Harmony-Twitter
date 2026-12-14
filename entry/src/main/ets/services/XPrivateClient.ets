@@ -29,6 +29,7 @@ import { XGlobalTrendsParser } from './XGlobalTrendsParser';
 import { XPostReceipt, XPostResponse } from './XPostResponse';
 import { ResponseCache } from './ResponseCache';
 import { requestLog } from './RequestLog';
+import { riskControlNotice } from './RiskControlNotice';
 import { SPACE_DETAIL_QUERY, SPACE_SEARCH_QUERY, spaceDetailFeatures } from './XSpaceOperations';
 import { PostContentOperation, postContentOperation } from './XPostContentOperations';
 import { NoteRating } from '../models/CommunityNote';
@@ -393,8 +394,49 @@ export class XPrivateClient {
 
   // ---- GraphQL ------------------------------------------------------------
 
+  // X rotates the persisted query hash for its web build. When the bundled id
+  // goes stale the endpoint answers 404 with an empty body: the home timeline
+  // keeps working because it uses a different operation, while the profile
+  // loader silently loses both the header counts and the whole post list.
+  private static readonly PROFILE_QUERY_IDS: Record<string, string[]> = {
+    'user_by_screen_name': ['Gb-d6r0vxPOADdG62OEBpQ', 'NimuplG1OB7Fd2btCLdBOw'],
+    'user_by_rest_id': ['xvmVfRLmnr1alc5f2dib0Q', 'VQfQ9wwYdk6j_u2O4vt64Q'],
+    'user_with_profile_tweets_query_v2': ['LE3eTyeqhBh2g-fX85O2eQ', 'SXVCYB8XHSS25nzIljNtZA',
+      'OdBLACRZ0-9NikpJotaT7g', 'FOlovQsiHGDls3c0Q_HaSQ'],
+    'profile_tweets_and_replies_query': ['qUpkZU6eN8MbtQb7rC_pYg', 'EJTxTKSH-byy7X46AhtKeA']
+  };
+
+  private isProfileOperation(operation: string): boolean {
+    return operation === 'UserByScreenName' || operation === 'UserByRestId' ||
+      operation === 'UserWithProfileTweetsQueryV2' || operation === 'UserTweetsAndReplies' ||
+      operation === 'UserProfileMediaTimelineQuery' || operation === 'UserProfileFavoritesTimelineQuery' ||
+      operation === 'UserProfileHighlightsTimelineQuery';
+  }
+
+  // Only a retired persisted query answers 404 with an empty body. Auth and
+  // access-control failures carry real data and must never be retried with a
+  // guessed id: that only multiplies requests against an already throttled
+  // account. The bundled id stays first so a working operation is untouched.
+  private async graphqlWithIdFallback(name: string, variables: Record<string, Object>,
+    fresh: boolean = false): Promise<XPrivateResult> {
+    const first: XPrivateResult = await this.graphql(name, variables, '', fresh);
+    if (first.ok || first.status !== 404) { return first; }
+    const ids: string[] = XPrivateClient.PROFILE_QUERY_IDS[name] ?? [];
+    let last: XPrivateResult = first;
+    for (let i: number = 0; i < ids.length; i++) {
+      const result: XPrivateResult = await this.graphql(name, variables, '', fresh, false, ids[i]);
+      if (result.ok) {
+        hilog.info(DOMAIN, TAG, 'profile query recovered op=%{public}s id=%{public}s', name, ids[i]);
+        return result;
+      }
+      last = result;
+    }
+    return last;
+  }
+
   async graphql(nameOrEndpoint: string, variables: Record<string, Object>,
-    forceMethod: string = '', fresh: boolean = false, minimalHeaders: boolean = false): Promise<XPrivateResult> {
+    forceMethod: string = '', fresh: boolean = false, minimalHeaders: boolean = false,
+    queryIdOverride: string = ''): Promise<XPrivateResult> {
     if (!this.session.isUsable()) {
       return new XPrivateResult(false, 0, '', 'no_session', nameOrEndpoint);
     }
@@ -407,32 +449,51 @@ export class XPrivateClient {
     }
     const base: string = XPrivateClient.isWebListOperation(operation.operation) ||
       operation.operation === 'CommunitiesSearchQuery' ? WEB_GRAPHQL_BASE : GRAPHQL_BASE;
-    const url: string = base + '/' + operation.queryId + '/' + operation.operation;
+    const queryId: string = queryIdOverride.length > 0 ? queryIdOverride : operation.queryId;
+    const url: string = base + '/' + queryId + '/' + operation.operation;
     const features: Record<string, boolean> = this.featuresForOperation(operation);
     const method: string = forceMethod.length > 0 ? forceMethod : operation.http;
     const resolved: Record<string, Object | null> = this.buildVariables(operation, variables);
     const cacheKey: string = this.cacheKey(operation.operation, resolved);
     const cacheable: boolean = !fresh && XPrivateClient.isCacheable(operation.operation, resolved);
+    let result: XPrivateResult;
     if (method === 'GET') {
       const payload: string = '?variables=' + encodeURIComponent(JSON.stringify(resolved)) +
         '&features=' + encodeURIComponent(JSON.stringify(features)) +
         (XPrivateClient.sendsListFieldToggles(operation.operation) ?
           '&fieldToggles=' + encodeURIComponent(JSON.stringify(XPrivateClient.webListFieldToggles())) : '');
-      const result: XPrivateResult =
-        await this.send('GET', url + payload, '', GRAPHQL_ACCEPT, operation.operation);
-      return this.finish(operation.operation, cacheable, cacheKey, result);
+      result = await this.send('GET', url + payload, '', GRAPHQL_ACCEPT, operation.operation);
+    } else {
+      const body: Record<string, Object | null> = {
+        'variables': resolved,
+        'features': features,
+        'queryId': queryId
+      };
+      if (XPrivateClient.sendsListFieldToggles(operation.operation)) {
+        body['fieldToggles'] = XPrivateClient.webListFieldToggles();
+      }
+      result = await this.send('POST', url, JSON.stringify(body),
+        GRAPHQL_ACCEPT, operation.operation, 'application/json', true, '', -1, minimalHeaders);
     }
-    const body: Record<string, Object | null> = {
-      'variables': resolved,
-      'features': features,
-      'queryId': operation.queryId
-    };
-    if (XPrivateClient.sendsListFieldToggles(operation.operation)) {
-      body['fieldToggles'] = XPrivateClient.webListFieldToggles();
+    if (!result.ok && this.isProfileOperation(operation.operation)) {
+      hilog.warn(DOMAIN, TAG, 'profile query failed op=%{public}s id=%{public}s http=%{public}d err=%{public}s body=%{public}s',
+        operation.operation, queryId, result.status, result.errorText,
+        result.body.length > 0 ? result.body.substring(0, 300) : '(empty)');
     }
-    const posted: XPrivateResult = await this.send('POST', url, JSON.stringify(body),
-      GRAPHQL_ACCEPT, operation.operation, 'application/json', true, '', -1, minimalHeaders);
-    return this.finish(operation.operation, cacheable, cacheKey, posted);
+    return this.finish(operation.operation, cacheable, cacheKey, result);
+  }
+
+  // Fallback write for X Chat when the persisted query id has been retired.
+  // Uses the fixed web query ids directly instead of the operation table.
+  async xChatWebWrite(keys: boolean, variables: Record<string, Object>): Promise<XPrivateResult> {
+    const name: string = keys ? 'AddEncryptedConversationKeysMutation' : 'SendMessageMutation';
+    const id: string = keys ? '4V1KC8ue2tHHvRuIzeczdg' : 'LkAIEchf8AGj-WgeLoTVcw';
+    if (!this.isSignedIn()) { return new XPrivateResult(false, 0, '', 'no_session', name); }
+    const generation: number = this.sessionGeneration();
+    const body: Record<string, Object> = { 'operationName': name, 'variables': variables, 'queryId': id };
+    const result: XPrivateResult = await this.send('POST', GRAPHQL_BASE + '/' + id + '/' + name,
+      JSON.stringify(body), GRAPHQL_ACCEPT, name, 'application/json', false, '', generation);
+    return this.finish(name, false, '', result);
   }
 
   // Records the outcome for the diagnostics page, then hands the result
@@ -728,15 +789,29 @@ export class XPrivateClient {
   // True when a 2xx GraphQL response carries an object under data. X answers a
   // partial failure with both data and errors, and the data is what the caller
   // needs; a rejected operation has no data at all.
-  // Errors that must fail the call even when data came back with them: X can
-  // answer a throttled or unauthenticated request with a partial payload, and
-  // reporting that as success would show an empty screen instead of the reason.
-  private static graphqlErrorIsFatal(message: string): boolean {
+  // Write limits and throttles must fail even with a partial body. Access
+  // control notices are different: for profile reads X returns the complete
+  // user/timeline payload alongside an `errors` entry such as "temporarily
+  // locked" or "Missing LdapGroup(...)". Relay renders that data and ignores
+  // the notice. Discarding it here is what made profile headers lose their
+  // counts and the timeline fall back to the single route-in post.
+  private static isWriteLabel(label: string): boolean {
+    return label.indexOf('Mutation') >= 0 || label.indexOf('mutation') >= 0 ||
+      label.startsWith('account_settings:') || label === 'VerifyXChatNumberMutation' ||
+      label === 'push_registration';
+  }
+
+  private static graphqlErrorIsFatal(message: string, text: string, label: string): boolean {
     const fatal: string[] = ['(344)', 'daily limit', 'rate limit', 'To protect our users',
       'Could not authenticate', 'not authorized', 'temporarily locked', 'account is suspended',
       'User is suspended'];
     for (let i: number = 0; i < fatal.length; i++) {
       if (message.indexOf(fatal[i]) >= 0) {
+        const accessNotice: boolean = i >= 3 || message.indexOf('Missing LdapGroup') >= 0;
+        if (accessNotice && !XPrivateClient.isWriteLabel(label) &&
+          XPrivateClient.hasGraphqlData(text)) {
+          return false;
+        }
         return true;
       }
     }
@@ -1088,6 +1163,7 @@ export class XPrivateClient {
           label === 'push_registration' ? 'push_request_rejected' : XPrivateClient.summary(text, 200);
         hilog.warn(DOMAIN, TAG, '%{public}s -> HTTP %{public}d %{public}s',
           label, resp.responseCode, detail);
+        riskControlNotice.observe(resp.responseCode, detail);
         const failed: XPrivateResult = new XPrivateResult(false, resp.responseCode, text, detail, label);
         if (resp.responseCode === 429 && generation === this.sessionGeneration()) {
           failed.retryAt = XPrivateClient.rateLimitResetAt(resp.header, Date.now());
@@ -1101,7 +1177,8 @@ export class XPrivateClient {
         'contact_number_rejected' : label === 'push_registration' && responseError.length > 0 ?
           'push_request_rejected' : responseError;
       if (graphError.length > 0) {
-        if (XPrivateClient.graphqlErrorIsFatal(graphError) || !XPrivateClient.hasGraphqlData(text)) {
+        riskControlNotice.observe(resp.responseCode, graphError);
+        if (XPrivateClient.graphqlErrorIsFatal(graphError, text, label) || !XPrivateClient.hasGraphqlData(text)) {
           hilog.warn(DOMAIN, TAG, '%{public}s -> GraphQL error %{public}s', label, graphError);
           return new XPrivateResult(false, resp.responseCode, text, graphError, label);
         }
@@ -1111,7 +1188,11 @@ export class XPrivateClient {
         // so the read is handed on and only the notice is logged. A rejected
         // write still fails above, because it comes back without data.
         hilog.warn(DOMAIN, TAG, '%{public}s -> GraphQL partial error %{public}s', label, graphError);
-        return new XPrivateResult(true, resp.responseCode, text, '', label);
+        // Keep the notice on a successful result so callers can still tell the
+        // reader that X has placed the account under an access-control check.
+        // ok=true means the payload is usable; errorText is now a notice, not
+        // a reason to hide the data.
+        return new XPrivateResult(true, resp.responseCode, text, graphError, label);
       }
       return new XPrivateResult(true, resp.responseCode, text, '', label);
     } catch (e) {
@@ -1609,7 +1690,7 @@ export class XPrivateClient {
       'screen_name': screenName,
       'withSafetyModeUserFields': true
     };
-    return this.graphql('user_by_screen_name', variables);
+    return this.graphqlWithIdFallback('user_by_screen_name', variables);
   }
 
   userByRestId(userId: string, fresh: boolean = false): Promise<XPrivateResult> {
@@ -1617,7 +1698,7 @@ export class XPrivateClient {
       'userId': userId,
       'withSafetyModeUserFields': true
     };
-    return this.graphql('user_by_rest_id', variables, '', fresh);
+    return this.graphqlWithIdFallback('user_by_rest_id', variables, fresh);
   }
 
   userAbout(screenName: string): Promise<XPrivateResult> {
@@ -1720,7 +1801,7 @@ export class XPrivateClient {
     if (cursor.length > 0) {
       variables['cursor'] = cursor;
     }
-    return this.graphql('user_with_profile_tweets_query_v2', variables);
+    return this.graphqlWithIdFallback('user_with_profile_tweets_query_v2', variables);
   }
 
   // Likes are a viewer scoped profile timeline. The operation table supplies
@@ -1758,7 +1839,7 @@ export class XPrivateClient {
     if (cursor.length > 0) {
       legacyVariables['cursor'] = cursor;
     }
-    const legacy: XPrivateResult = await this.graphql('profile_tweets_and_replies_query', legacyVariables);
+    const legacy: XPrivateResult = await this.graphqlWithIdFallback('profile_tweets_and_replies_query', legacyVariables);
     const legacyPage: TweetPage | null = legacy.ok ? XTimelineParser.parse(legacy.body) : null;
     if (XPrivateClient.profileReplyPageParsed(legacy.body, legacyPage)) {
       return legacy;
@@ -2582,6 +2663,51 @@ export class XPrivateClient {
   }
 
   // ---- Direct messages ----------------------------------------------------
+
+  // ---- X Chat OAuth REST channel ----------------------------------------
+  // X Chat's current transport is the v2 REST API authenticated with the
+  // account's own OAuth bearer token, not the shared web cookie. The GraphQL
+  // persisted queries for sending have been retired on current deployments,
+  // so without this channel direct messages cannot be delivered.
+
+  private chatOAuthToken(): string {
+    const context: common.Context | undefined = this.context;
+    return context === undefined ? '' :
+      xPrivateStore.chatOAuthToken(context, this.session.accountId, this.viewerId());
+  }
+
+  hasChatOAuth(): boolean { return this.chatOAuthToken().length > 0; }
+
+  async chatOAuthRequest(path: string, operation: string,
+    payload?: Record<string, Object>): Promise<XPrivateResult> {
+    const token: string = this.chatOAuthToken();
+    const generation: number = this.sessionGeneration();
+    if (token.length === 0) { return new XPrivateResult(false, 0, '', 'no_chat_oauth', operation); }
+    const request: DohHttpRequest = createDohHttpRequest();
+    try {
+      const options: http.HttpRequestOptions = {
+        method: payload === undefined ? http.RequestMethod.GET : http.RequestMethod.POST,
+        header: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json', 'Content-Type': 'application/json' },
+        connectTimeout: REQUEST_TIMEOUT_MS, readTimeout: REQUEST_TIMEOUT_MS
+      };
+      if (payload !== undefined) { options.extraData = JSON.stringify(payload); }
+      await proxyStore.apply(options);
+      if (generation !== this.sessionGeneration() || token !== this.chatOAuthToken()) {
+        return new XPrivateResult(false, 0, '', 'account_changed', operation);
+      }
+      const response: http.HttpResponse = await request.request('https://api.x.com/2/' + path, options);
+      if (generation !== this.sessionGeneration() || token !== this.chatOAuthToken()) {
+        return new XPrivateResult(false, 0, '', 'account_changed', operation);
+      }
+      const status: number = response.responseCode;
+      const body: string = typeof response.result === 'string' ? response.result : JSON.stringify(response.result);
+      return this.finish(operation, false, '', new XPrivateResult(status >= 200 && status < 300, status, body, '', operation));
+    } catch (_error) {
+      return this.finish(operation, false, '', new XPrivateResult(false, -1, '', 'network', operation));
+    } finally {
+      request.destroy();
+    }
+  }
 
   // XChat supplies the current inbox. Legacy compatibility must not mask a
   // rate-limit, authentication or transport failure from the current route.

@@ -427,6 +427,7 @@ export struct DmConversationPage {
       if (contact.avatarUrl.length > 0) { this.avatarUrl = contact.avatarUrl; }
       this.username = contact.username;
     } catch (error) {
+      hilog.warn(0xFF00, 'HarmonyX-Chat', 'loadContact failed: %{public}s', (error as Error).message ?? 'unknown');
       if (!this.disposed && account === xPrivateStore.load(context).cacheIdentity()) { this.contactFailed = true; }
     } finally { if (!this.disposed) { this.contactLoading = false; } }
   }
@@ -566,8 +567,16 @@ export struct DmConversationPage {
 
   private async send(): Promise<void> {
     const text: string = this.draft.trim();
+    // An encrypted conversation with a locked key used to return silently, so
+    // tapping Send did nothing and the user could not tell the PIN was needed.
+    // Surface the unlock prompt instead of swallowing the tap.
+    if (!this.plainConversation() && !xChatService.isUnlocked()) {
+      this.needsUnlock = true;
+      promptAction.showToast({ message: this.text($r('app.string.dm_unlock_hint')), duration: 2600 });
+      return;
+    }
     if ((text.length === 0 && this.attachments.length === 0) || this.sending || this.picking || this.recording ||
-      !this.canContact() || (!this.plainConversation() && !xChatService.isUnlocked())) { return; }
+      !this.canContact()) { return; }
     if (!this.plainConversation() && this.attachments.length > 0 &&
       this.attachments.every((file: ChatPickedFile): boolean => file.type >= 1 && file.type <= 3)) {
       try {
@@ -591,25 +600,86 @@ export struct DmConversationPage {
         text: this.replyTarget.text, raw_event: this.replyTarget.rawEvent ?? '', key_version: this.replyTarget.keyVersion ?? ''
       };
       let page: XChatPage;
+      let plaintextRejectedForEncryption: boolean = false;
       if (this.plainConversation()) {
-        page = new XChatPage();
-        page.messages = await chatContactService.sendPlaintext(getContext(this) as common.UIAbilityContext,
-          this.contact, this.conversationId, text);
+        try {
+          page = new XChatPage();
+          page.messages = await chatContactService.sendPlaintext(getContext(this) as common.UIAbilityContext,
+            this.contact, this.conversationId, text);
+        } catch (error) {
+          const sendReason: string = (error as Error).message;
+          if (sendReason !== 'recipient_requires_encryption' || this.attachments.length > 0) {
+            throw error as Error;
+          }
+          // 349 proves the recipient requires X Chat encryption. The plaintext
+          // route can never deliver, so move this conversation to encrypted.
+          // Do NOT gate on contact.hasPublicKey: the contact query omits public
+          // keys, so a false value is exactly what sent us down this path.
+          this.conversationTransport = 'encrypted';
+          if (!xChatService.isUnlocked()) {
+            // The key backup exists on server; it must be unlocked with the
+            // user's PIN before an encrypted send can be prepared.
+            this.needsUnlock = true;
+            throw new Error('locked');
+          }
+          hilog.info(0xFF00, 'HarmonyX-Chat', 'plaintext rejected 349; retry over encrypted channel');
+          plaintextRejectedForEncryption = true;
+          page = await xChatService.send(this.conversationId, text, [], '', '', reply);
+        }
       } else {
         page = this.attachments.length === 0 ? await xChatService.send(this.conversationId, text, [], '', '', reply) :
           await xChatMedia.sendMany(getContext(this) as common.UIAbilityContext, this.conversationId, this.attachments, text, reply);
       }
       if (!this.active || generation !== this.requestGeneration) { return; }
-      this.conversationTransport = xChatService.conversationTransport(this.conversationId);
+      const resolvedTransport: string = xChatService.conversationTransport(this.conversationId);
+      // Keep the encrypted pin when the fallback just proved plaintext is dead
+      // but the conversation cache still reports 'plaintext'/'empty'.
+      this.conversationTransport = plaintextRejectedForEncryption &&
+        resolvedTransport !== 'encrypted' ? 'encrypted' : resolvedTransport;
       this.messages = xChatService.mergeConversation(this.messages, page, this.conversationId);
       this.draft = '';
       this.replyTarget = null;
       this.discardAttachment();
       this.scroller.scrollEdge(Edge.Bottom);
     } catch (error) {
-      hilog.warn(0xFF00, 'HarmonyX-Chat', 'send failed: %{public}s', (error as Error).message);
+      const rawReason: string = (error as Error).message ?? '';
+      const reason: string = rawReason.length > 0 ? rawReason : 'unknown_error';
+      hilog.warn(0xFF00, 'HarmonyX-Chat', 'send failed: %{public}s', reason);
       if (this.active) {
-        promptAction.showToast({ message: this.text($r('app.string.dm_send_failed')), duration: 2400 });
+        // X rejects legacy plaintext DMs with code 349 when the recipient now
+        // requires X Chat encryption. Whenever this account has no recoverable
+        // chat key (no PIN set up), every failure must point the user to set up
+        // a chat PIN instead of a generic "send failed".
+        const hasBackup: boolean = xChatService.hasBackup();
+        const noKey: boolean = !hasBackup;
+        const keyRelated: boolean = reason === 'plaintext_send_failed' || reason === 'chat_not_allowed' ||
+          reason === 'recipient_requires_encryption' || reason === 'keys_not_registered' ||
+          reason === 'locked' || reason === 'no_chat_oauth' ||
+          reason.indexOf('key') >= 0 || reason.indexOf('pin') >= 0;
+        // A stored backup that is merely locked must ask for the PIN, not claim
+        // no backup exists. That was why an added PIN still looked like failure.
+        const needsPin: boolean = reason === 'locked' && hasBackup;
+        if (needsPin) { this.needsUnlock = true; }
+        // With a backup present, key/OAuth failures used to fall through to a
+        // bare dm_send_failed toast. That resource ends with a colon by design
+        // (the reason was meant to be appended) so the user only ever saw
+        // "Could not send the message:" with nothing after it and the real
+        // cause was hidden. Keep the raw reason visible and guide key failures
+        // to the PIN even when a backup exists.
+        const needsKeyGuide: boolean = hasBackup && keyRelated && reason !== 'chat_not_allowed';
+        let message: string;
+        if (needsPin) {
+          message = this.text($r('app.string.dm_unlock_hint'));
+        } else if (noKey && (keyRelated || this.plainConversation())) {
+          message = this.text($r('app.string.dm_no_backup'));
+        } else if (reason === 'chat_not_allowed') {
+          message = this.text($r('app.string.chat_not_allowed'));
+        } else if (needsKeyGuide) {
+          message = this.text($r('app.string.dm_unlock_hint')) + ' (' + reason + ')';
+        } else {
+          message = this.text($r('app.string.dm_send_failed')) + reason;
+        }
+        promptAction.showToast({ message: message, duration: 3200 });
       }
     } finally { this.sending = false; }
   }

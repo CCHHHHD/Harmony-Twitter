@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "क्षैतिज विभाजन"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "छवि को बाएँ से दाएँ बराबर भागों में बाँटें"
+    },
+    {
+      "name": "image_split_count",
+      "value": "भागों की संख्या"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "भाग"
+    },
+    {
+      "name": "image_split_action",
+      "value": "विभाजित करें और जोड़ें"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "छवि विभाजित नहीं हो सकी, कृपया पुनः प्रयास करें"
+    },
+    {
+      "name": "image_split_retry",
+      "value": "पुनः"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "क्षैतिज विभाजन"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "इस खाते में चैट कुंजी है परंतु वह लॉक है। DM बातचीत पर लौटें, X Chat PIN से अनलॉक करें, फिर पासवर्ड बदलें।"
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "पहले चैट PIN सेट करना होगा। X Chat PIN एंड-टू-एंड एन्क्रिप्शन से बनता है; आधिकारिक X ऐप की चैट सेटिंग में PIN बनाएँ।"
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "समझ गया"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "अनलॉक करने लौटें"
     }
   ]
 }

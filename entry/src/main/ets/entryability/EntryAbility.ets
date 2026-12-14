@@ -16,6 +16,7 @@ import { huaweiCloudSyncService } from '../services/HuaweiCloudSyncService';
 import { antiPeepProtection } from '../services/AntiPeepProtection';
 import { pageTransitionSettingsStore, STORAGE_KEY_PAGE_TRANSITION_MODE } from '../services/PageTransitionSettingsStore';
 import { crashDiagnostics } from '../services/CrashDiagnostics';
+import { cacheJanitor } from '../services/CacheJanitor';
 import display from '@ohos.display';
 import UIAbility from '@ohos.app.ability.UIAbility';
 import { startupSession } from '../utils/StartupSession';
@@ -212,6 +213,9 @@ export default class EntryAbility extends UIAbility {
     antiPeepProtection.initialize(this.context);
     AppStorage.setOrCreate<number>(STORAGE_KEY_POST_TIME_NOW, Date.now());
     downloadManager.initialize(this.context);
+    // Keep regenerable caches (avatars, APNG/GIF transcodes) bounded across
+    // sessions. Runs off the startup path and never touches filesDir user data.
+    cacheJanitor.enforce(this.context, true);
     const appearance = this.appearanceStore.load(this.context);
     appFontStore.initialize(this.context);
     pageBackgroundStore.initialize(this.context);
@@ -773,6 +777,7 @@ export default class EntryAbility extends UIAbility {
     antiPeepProtection.setForeground(true);
     videoHdrCapability.refresh();
     downloadManager.onForeground(this.context);
+    cacheJanitor.enforce(this.context);
     AppStorage.setOrCreate<boolean>('harmonyx.app_foreground', true);
     if (xxAuthSplashStore.onForeground()) {
       AppStorage.setOrCreate<number>(SPLASH_OPEN_REQUEST, Date.now());

@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "تقسيم أفقي"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "قسّم الصورة بالتساوي من اليسار إلى اليمين"
+    },
+    {
+      "name": "image_split_count",
+      "value": "عدد الأجزاء"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "قطع"
+    },
+    {
+      "name": "image_split_action",
+      "value": "تقسيم وإضافة"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "تعذّر تقسيم الصورة، يرجى المحاولة"
+    },
+    {
+      "name": "image_split_retry",
+      "value": "إعادة"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "تقسيم أفقي"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "هذا الحساب لديه مفتاح دردشة لكنه مقفل. عد إلى محادثة الرسائل专有، ثم افتحها باستخدام PIN الخاص بـ X Chat، ثم غيّر كلمة المرور."
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "يجب إعداد PIN للدردشة أولاً. يتم إنشاء PIN بواسطة التشفير الطرف إلى طرف في X؛ أنشئ PIN وطريقة استعادة في إعدادات الدردشة بتطبيق X الرسمي، ثم عد هنا للفتح والتغيير."
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "حسناً"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "العودة للفتح"
     }
   ]
 }

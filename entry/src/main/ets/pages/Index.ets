@@ -4,6 +4,7 @@
 
 import { sidebarSettingsStore, STORAGE_KEY_SIDEBAR_SEARCH_CAPSULE, STORAGE_KEY_SIDEBAR_DRAWER_OPEN } from '../services/SidebarSettingsStore';
 import { feedBookmarkStore, FeedBookmark } from '../services/FeedBookmarkStore';
+import { riskControlNotice } from '../services/RiskControlNotice';
 import { CrashRecoveryNotice } from '../components/CrashRecoveryNotice';
 import { mediaViewerNavigationTransition } from '../utils/MediaViewerNavigation';
 import { PostTranslationOptionsHost } from '../components/PostTranslationOptionsHost';
@@ -181,7 +182,7 @@ import { XDmParser } from '../services/XDmParser';
 import { PostDetailBuilder } from './PostDetail';
 import { PostArticleBuilder } from './PostArticle';
 import type { PostArticleRouteParam } from '../utils/PostArticleRoute';
-import { ImageEditBuilder } from './ImageEdit';
+import { ImageSplitBuilder } from './ImageSplit';
 import { ReadAloudBuilder } from './ReadAloud';
 import { GrokBuilder } from './Grok';
 import { PostInteractionsBuilder } from './PostInteractions';
@@ -860,6 +861,12 @@ struct Index {
   @State replyToId: string = '';
   @State replyToUser: string = '';
   @State statusLine: string = '';
+  @State private riskNoticeVisible: boolean = false;
+  @State private riskNoticeVerify: boolean = false;
+  private readonly riskNoticeListener: () => void = (): void => {
+    this.riskNoticeVisible = riskControlNotice.active();
+    this.riskNoticeVerify = riskControlNotice.needsVerification();
+  };
   @State searchText: string = '';
   @State private searchFilterOpen: boolean = false;
   // The sheet edits these while the results keep using the applied snapshot
@@ -1040,7 +1047,7 @@ struct Index {
   private homeViewportRestoreTimer: number = -1;
   private getExploreScroller(): Scroller { return this.contentPageScroller('explore', this.exploreHomeCategory); }
   private searchHistoryScroller: Scroller = new Scroller();
-  private getSearchSurfaceScroller(): Scroller { return this.contentPageScroller('search', this.searchProduct); }
+
   private getNotificationsScroller(): Scroller { return this.contentPageScroller('notifications', this.notificationFilter.toString()); }
   private messagesScroller: Scroller = new Scroller();
   private profileScroller: Scroller = new Scroller();
@@ -1137,6 +1144,8 @@ struct Index {
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     appFontStore.restore(context, this.getUIContext());
     xPrivateClient.load(context);
+    riskControlNotice.subscribe(this.riskNoticeListener);
+    this.riskNoticeListener();
     postModerationStore.load(context);
     homeSeenTweetStore.load(context);
     accountPrivacyService.syncSensitiveMedia(context, true).catch((): void => { });
@@ -1178,6 +1187,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    riskControlNotice.unsubscribe(this.riskNoticeListener);
     this.cancelSearchSuggestions();
     this.homePageAlive = false;
     this.clearVideoLayoutReleaseTimer();
@@ -8430,6 +8440,45 @@ struct Index {
         .id('system-sidebar-host')
   }
 
+  // Global signal derived from the transport layer. It stays visible above
+  // every destination (home, search, profile, notifications) because a
+  // throttled account can fail one feed while another still serves cached
+  // rows; hiding the notice per page was why the reader saw a silent failure.
+  @Builder
+  private RiskControlBanner(): void {
+    if (this.riskNoticeVisible) {
+      Column({ space: 4 }) {
+        Row() {
+          Text(this.riskNoticeVerify ? $r('app.string.profile_rate_verify_required') : $r('app.string.profile_rate_limited'))
+            .fontFamily(this.appFontFamily)
+            .fontSize(14)
+            .fontColor(pageTextColor($r('app.color.text_primary'), this.pageBackgroundValue, Color.Transparent))
+            .layoutWeight(1)
+          Text('×')
+            .fontFamily(this.appFontFamily)
+            .fontSize(22)
+            .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+            .padding({ left: 12, right: 4 })
+            .onClick((): void => riskControlNotice.dismiss())
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
+        if (this.riskNoticeVerify) {
+          Text($r('app.string.profile_rate_verify_open_app_hint'))
+            .fontFamily(this.appFontFamily)
+            .fontSize(12)
+            .fontColor(pageTextColor($r('app.color.text_secondary'), this.pageBackgroundValue, Color.Transparent))
+            .width('100%')
+        }
+      }
+      .width('100%')
+      .padding({ top: 40, left: 16, right: 16, bottom: 10 })
+      .backgroundColor(this.themedPageSurface())
+      .position({ x: 0, y: 0 })
+      .zIndex(80)
+    }
+  }
+
   build(): void {
     Stack() {
       appPageBackground()
@@ -8456,6 +8505,8 @@ struct Index {
       } else {
         this.ContentPanelBuilder();
       }
+
+      this.RiskControlBanner()
 
       if (this.supportsHdsNavigation() && !this.isLargeScreen() && this.showSideDrawer) {
         Column()
@@ -8928,8 +8979,8 @@ struct Index {
       ReadAloudBuilder();
     } else if (name === 'ReplyComposer') {
       ReplyComposerBuilder();
-    } else if (name === 'ImageEdit') {
-      ImageEditBuilder();
+    } else if (name === 'ImageSplit') {
+      ImageSplitBuilder();
     } else if (name === 'GifSearchPage') {
       GifSearchBuilder();
     } else if (name === 'CreatorStudio') {
@@ -11498,7 +11549,19 @@ struct Index {
       style: destinationTitleBarStyle(ScrollEffectType.GRADIENT_BLUR,
         this.displayMode, this.darkSurface, this.titleBarStyleMode)
     })
-    .bindToScrollable([this.getSearchSurfaceScroller()])
+    // Hide the complete title bar with the scroll, not just the custom search
+    // field: the back button, filter menu and product tabs all live in the HDS
+    // title bar and must collapse together like the home feed chrome.
+    .dynamicHideTitleBar({
+      hideTitleArea: true,
+      hideBottomBuilder: true,
+      hideStatusBar: false,
+      mode: HideMode.SCROLL_UP
+    })
+    // The result pages sit in a Swiper, so bind every product scroller; otherwise
+    // scrolling a secondary tab would leave the bar pinned.
+    .bindToScrollable(SEARCH_PRODUCT_IDS.map((product: string): Scroller =>
+      this.contentPageScroller('search', product)))
     .id('search-results-page')
     .backgroundColor(pageCanvasColor(this.displayMode, this.darkSurface, this.pageBackgroundValue))
     .onBackPressed((): boolean => {

@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "Horizontal teilen"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "Bild von links nach rechts gleichmäßig teilen"
+    },
+    {
+      "name": "image_split_count",
+      "value": "Anzahl der Teile"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "Teile"
+    },
+    {
+      "name": "image_split_action",
+      "value": "Teilen und hinzufügen"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "Teilen fehlgeschlagen. Bitte erneut versuchen."
+    },
+    {
+      "name": "image_split_retry",
+      "value": "Erneut"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "Horizontal teilen"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "Dieses Konto hat einen Chat-Schlüssel, ist aber gesperrt. Kehre zur DM-Unterhaltung zurück, entsperre mit deiner X-Chat-PIN und ändere dann das Passwort."
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "Zuerst muss eine Chat-PIN eingerichtet werden. Die X-Chat-PIN wird durch Ende-zu-Ende-Verschlüsselung erstellt. Lege eine PIN und eine Wiederherstellung in den Chat-Einstellungen der offiziellen X-App an."
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "Verstanden"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "Zum Entsperren"
     }
   ]
 }

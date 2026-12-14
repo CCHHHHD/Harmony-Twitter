@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "Yatay böl"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "Görseli soldan sağa eşit parçalara bölün"
+    },
+    {
+      "name": "image_split_count",
+      "value": "Parça sayısı"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "parça"
+    },
+    {
+      "name": "image_split_action",
+      "value": "Böl ve ekle"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "Görsel bölünemedi. Lütfen tekrar deneyin."
+    },
+    {
+      "name": "image_split_retry",
+      "value": "Tekrar"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "Yatay böl"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "Bu hesapta bir sohbet anahtarı var ama kilitli. DM görüşmesine dönün, X Chat PIN'iyle kilidi açın, ardından şifreyi değiştirin."
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "Önce bir sohbet PIN'i ayarlanmalı. X Chat PIN'i uçtan uca şifrelemeyle oluşturulur; resmi X uygulamasının sohbet ayarlarından PIN oluşturun."
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "Tamam"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "Kilidi açmaya dön"
     }
   ]
 }

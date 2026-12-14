@@ -9,6 +9,7 @@ import util from '@ohos.util';
 import { ComposerOptions } from '../models/ComposerOptions';
 import { XPrivateClient, XPrivateResult, xPrivateClient } from './XPrivateClient';
 import { XPostFeedback } from './XPostFeedback';
+import hilog from '@ohos.hilog';
 
 export interface ComposerPublishLabels {
   accountChanged: string;
@@ -89,8 +90,19 @@ class ComposerPublishOutbox {
       } else {
         const mediaUris: string[] = task.imageUris.slice();
         if (task.gifUri.length > 0) { mediaUris.push(task.gifUri); }
+        hilog.info(0xFF00, 'HarmonyX-Publish', 'media upload start count=%{public}d', mediaUris.length);
         for (let i: number = 0; i < mediaUris.length; i++) {
+          hilog.info(0xFF00, 'HarmonyX-Publish', 'media upload %{public}d/%{public}d uri=%{public}s',
+            i + 1, mediaUris.length, mediaUris[i]);
           const upload: XPrivateResult = await xPrivateClient.uploadMedia(mediaUris[i], '');
+          if (!upload.ok || (XPrivateClient.mediaIdFrom(upload.body)).length === 0) {
+            hilog.warn(0xFF00, 'HarmonyX-Publish', 'media upload %{public}d/%{public}d failed status=%{public}d ok=%{public}d code=%{public}s body=%{public}s',
+              i + 1, mediaUris.length, upload.status, upload.ok ? 1 : 0, upload.errorText,
+              upload.body.length > 0 ? upload.body.substring(0, 240) : '(empty)');
+          } else {
+            hilog.info(0xFF00, 'HarmonyX-Publish', 'media upload %{public}d/%{public}d ok id=%{public}s',
+              i + 1, mediaUris.length, XPrivateClient.mediaIdFrom(upload.body));
+          }
           if (generation !== xPrivateClient.sessionGeneration()) {
             task.error = task.labels.accountChanged;
             this.fail(task);

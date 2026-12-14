@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "横に分割"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "横に分割"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "画像を左から右へ均等に分割します"
+    },
+    {
+      "name": "image_split_count",
+      "value": "分割数"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "枚"
+    },
+    {
+      "name": "image_split_action",
+      "value": "分割して追加"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "分割できませんでした。もう一度お試しください"
+    },
+    {
+      "name": "image_split_retry",
+      "value": "再試行"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "横に分割して追加"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "このアカウントにはチャットキーがありますがロックされています。DM に戻り、X Chat の PIN でロック解除してからパスワードを変更してください。"
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "事前にチャット PIN の設定が必要です。X Chat の PIN はエンドツーエンド暗号化で作成されます。公式 X アプリのチャット設定で PIN を作成してください。"
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "了解"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "ロック解除に戻る"
     }
   ]
 }

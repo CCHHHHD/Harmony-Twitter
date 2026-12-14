@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "Cắt ngang"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "Cắt hình ảnh thành các phần bằng nhau từ trái sang phải"
+    },
+    {
+      "name": "image_split_count",
+      "value": "Số phần"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "phần"
+    },
+    {
+      "name": "image_split_action",
+      "value": "Cắt và thêm"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "Cắt ảnh thất bại. Vui lòng thử lại."
+    },
+    {
+      "name": "image_split_retry",
+      "value": "Thử lại"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "Cắt ngang"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "Tài khoản này có khóa trò chuyện nhưng đang bị khóa. Quay lại cuộc hội thoại, mở khóa bằng PIN X Chat, rồi đổi mật khẩu."
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "Cần thiết lập PIN trò chuyện trước. PIN X Chat được tạo bởi mã hóa đầu-cuối; tạo PIN trong cài đặt ứng dụng X chính thức."
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "Đã hiểu"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "Quay lại mở khóa"
     }
   ]
 }

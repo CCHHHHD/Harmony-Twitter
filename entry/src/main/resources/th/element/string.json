@@ -13195,6 +13195,102 @@
     {
       "name": "animated_save_png",
       "value": "PNG animation (true color, limited compatibility)"
+    },
+    {
+      "name": "compose_remove_media",
+      "value": "Remove attachment"
+    },
+    {
+      "name": "image_edit_apply_crop",
+      "value": "Apply crop"
+    },
+    {
+      "name": "image_edit_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "image_edit_contrast",
+      "value": "Contrast"
+    },
+    {
+      "name": "image_edit_eraser",
+      "value": "Eraser"
+    },
+    {
+      "name": "image_edit_free_crop",
+      "value": "Free crop"
+    },
+    {
+      "name": "image_edit_mosaic",
+      "value": "Mosaic"
+    },
+    {
+      "name": "image_edit_ratio_3_4",
+      "value": "3:4"
+    },
+    {
+      "name": "image_edit_ratio_9_16",
+      "value": "9:16"
+    },
+    {
+      "name": "image_edit_saturation",
+      "value": "Saturation"
+    },
+    {
+      "name": "image_edit_split",
+      "value": "Slice horizontally"
+    },
+    {
+      "name": "image_edit_sticker",
+      "value": "Add photo sticker"
+    },
+    {
+      "name": "image_split_title",
+      "value": "ตัดแนวนอน"
+    },
+    {
+      "name": "image_split_hint",
+      "value": "ตัดภาพให้เท่ากันจากซ้ายไปขวา"
+    },
+    {
+      "name": "image_split_count",
+      "value": "จำนวนชิ้น"
+    },
+    {
+      "name": "image_split_unit",
+      "value": "ชิ้น"
+    },
+    {
+      "name": "image_split_action",
+      "value": "ตัดและเพิ่ม"
+    },
+    {
+      "name": "image_split_failed",
+      "value": "ตัดภาพไม่สำเร็จ กรุณาลองใหม่"
+    },
+    {
+      "name": "image_split_retry",
+      "value": "ลองใหม่"
+    },
+    {
+      "name": "compose_gallery_split",
+      "value": "ตัดแนวนอน"
+    },
+    {
+      "name": "chat_pin_unlock_first",
+      "value": "บัญชีนี้มีกี่แชทแต่ถูกล็อก ให้กลับไปที่บทสนทนา ปลดล็อกด้วย PIN X Chat แล้วจึงเปลี่ยนรหัสผ่าน"
+    },
+    {
+      "name": "chat_pin_setup_first",
+      "value": "ต้องตั้งค่า PIN แชทก่อน PIN สร้างจากการเข้ารหัสแบบ end-to-end ให้创建ในตั้งค่าของแอป X ทางการ"
+    },
+    {
+      "name": "chat_pin_got_it",
+      "value": "เข้าใจ"
+    },
+    {
+      "name": "chat_pin_back_to_unlock",
+      "value": "กลับไปปลดล็อก"
     }
   ]
 }
